@@ -104,6 +104,17 @@ export interface VdzPatch {
   unitId: number
   /** Eklenecek dış (External) değişkenler; şablondaki ilk Modbus ekipmanına bağlanır */
   variables?: VdzVariable[]
+  /** Vijeo'da görünen proje adı = ZIP içindeki <ad>.SwxCF dosya adı */
+  projectName?: string
+}
+
+/** Vijeo proje adı: harf/rakam/alt çizgi, Türkçe harfler ASCII'ye çevrilir */
+export function vdzProjectName(s: string): string {
+  const tr: Record<string, string> = { ç: 'c', Ç: 'C', ğ: 'g', Ğ: 'G', ı: 'i', İ: 'I', ö: 'o', Ö: 'O', ş: 's', Ş: 'S', ü: 'u', Ü: 'U' }
+  let n = s.replace(/[çÇğĞıİöÖşŞüÜ]/g, c => tr[c]).replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32)
+  if (!n) n = 'Project'
+  if (!/^[A-Za-z]/.test(n)) n = 'P_' + n
+  return n
 }
 
 export interface VdzPatchResult {
@@ -139,6 +150,26 @@ class W {
   get out() { return Uint8Array.from(this.parts) }
 }
 
+// MFC CMap<int,...> karma fonksiyonu (HashKey<int>): kayıtlar kova sırasıyla (0..P-1), kova içinde eskiden yeniye serileştirilir
+const mfcHash = (k: number) => {
+  const q = Math.floor(k / 127773), r = k % 127773
+  let h = 16807 * r - 2836 * q
+  if (h < 0) h += 2147483647
+  return h
+}
+/** Var olan sıradan karma tablosu boyunu (kova sayısı) bulur; bulunamazsa 0 */
+function detectBuckets(ids: number[]): number {
+  for (let P = 5; P < 2000; P++) {
+    let ok = true
+    for (let i = 1; i < ids.length && ok; i++) {
+      const a = mfcHash(ids[i - 1]) % P, b = mfcHash(ids[i]) % P
+      ok = a < b || (a === b && ids[i - 1] < ids[i])
+    }
+    if (ok) return P
+  }
+  return 0
+}
+
 // ---------- Services/NameServer: isim -> kimlik tablosu ----------
 // Değişkenlerin kapsamı: u16 adet + { int32 kimlik, int32 bayt uzunluğu, UTF-16 ad + \0 }. Akışın son int32'si = sıradaki kimlik.
 function nameScope(ns: Uint8Array) {
@@ -156,8 +187,9 @@ function nameScope(ns: Uint8Array) {
     }
     if (ok && names.includes('_CurPanelID')) {
       let q = p + 2, maxId = 0
-      for (let k = 0; k < c; k++) { maxId = Math.max(maxId, i32(ns, q)); q += 8 + i32(ns, q + 4) }
-      return { countAt: p, end: o, names, maxId }
+      const entries: { id: number; at: number }[] = []
+      for (let k = 0; k < c; k++) { const id = i32(ns, q); entries.push({ id, at: q }); maxId = Math.max(maxId, id); q += 8 + i32(ns, q + 4) }
+      return { countAt: p, end: o, names, maxId, entries, buckets: detectBuckets(entries.map(e => e.id)) }
     }
   }
   return null
@@ -277,7 +309,23 @@ function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Ui
   }
   // NameServer
   const nc = ns[scope.countAt] | (ns[scope.countAt + 1] << 8)
-  ns = concat([ns.slice(0, scope.end), ...nsAdd, ns.slice(scope.end)])
+  {
+    // Vijeo'nun yazdığı gibi karma sırasına göre araya ekle (tablo boyu çözülemezse sona)
+    const P = scope.buckets
+    const key = (id: number) => P ? (mfcHash(id) % P) * 1e7 + id : id
+    const pieces: Uint8Array[] = []
+    let last = scope.countAt + 2
+    pieces.push(ns.slice(0, last))
+    const adds = nsAdd.map(b => ({ id: i32(b, 0), b })).sort((x, y) => key(x.id) - key(y.id))
+    for (const e of adds) {
+      const before = P ? scope.entries.find(x => key(x.id) > key(e.id)) : undefined
+      const at = before ? before.at : scope.end
+      if (at > last) { pieces.push(ns.slice(last, at)); last = at }
+      pieces.push(e.b)
+    }
+    pieces.push(ns.slice(last))
+    ns = concat(pieces)
+  }
   ns[scope.countAt] = (nc + ok.length) & 0xff; ns[scope.countAt + 1] = (nc + ok.length) >> 8
   setI32(ns, ns.length - 4, nameId)
   // TagDatabase
@@ -335,7 +383,8 @@ export async function patchVdz(data: ArrayBuffer | Uint8Array, patch: VdzPatch):
   // ZIP'i aynı giriş adları ve sırasıyla yeniden kur (ters bölü yolları korunur)
   const nz = new JSZip()
   for (const [n, f] of Object.entries(zip.files)) {
-    nz.file(n, n === name ? swx : await f.async('uint8array'), { date: f.date, dir: f.dir, binary: true })
+    const outName = n === name && patch.projectName ? n.replace(/[^\\/]*\.SwxCF$/i, vdzProjectName(patch.projectName) + '.SwxCF') : n
+    nz.file(outName, n === name ? swx : await f.async('uint8array'), { date: f.date, dir: f.dir, binary: true })
   }
   const zdata = await nz.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
   return { data: zdata, changed, added, warnings }

@@ -53,6 +53,7 @@ describe('.vdz şablonu ile dışa aktarma', () => {
     expect(warnings.filter(w => w.startsWith('HMI'))).toEqual([])
     const z = await JSZip.loadAsync(await blob.arrayBuffer())
     const f = z.file('Test/HMI/Test.vdz')!
+    expect(Object.keys((await JSZip.loadAsync(await f.async('uint8array'))).files)[0]).toBe('Test.SwxCF')
     const info = await readVdz(await f.async('uint8array'))
     expect(info.equipments[0]).toMatchObject({ ip: '192.168.35.150', port: 502, unitId: 1 })
   })
@@ -67,6 +68,17 @@ describe('.vdz değişken yazma', () => {
     const b = new OleFile(a.rebuild(new Map()))
     expect([...b.streams.keys()].sort()).toEqual([...a.streams.keys()].sort())
     for (const p of a.streams.keys()) expect(Buffer.from(b.read(p)).equals(Buffer.from(a.read(p))), p).toBe(true)
+  })
+
+  it('proje adı: <ad>.SwxCF', async () => {
+    const { vdzProjectName } = await import('../src/hmi/vdz')
+    expect(vdzProjectName('Ön Yıkama Hattı-2')).toBe('On_Yikama_Hatti_2')
+    expect(vdzProjectName('2024 proje')).toBe('P_2024_proje')
+    const r = await patchVdz(vdz, { ip: '1.2.3.4', port: 502, unitId: 1, projectName: 'Pompa İstasyonu' })
+    const names = Object.keys((await JSZip.loadAsync(r.data)).files)
+    expect(names[0]).toBe('Pompa_Istasyonu.SwxCF')
+    expect(names.slice(1)).toEqual(Object.keys((await JSZip.loadAsync(vdz)).files).slice(1))
+    expect((await readVdz(r.data)).equipments[0].ip).toBe('1.2.3.4')
   })
 
   it('kullanıcının elle eklediği değişkenler okunur', async () => {
@@ -122,6 +134,12 @@ describe('.vdz değişken yazma', () => {
     const dv = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset)
     expect(dv(lm).getInt32(20, true)).toBe(0x33)
     expect(dv(lm).getInt32(135, true)).toBe(dv(lo).getInt32(135, true) + 3)
+    // NameServer: Vijeo gibi MFC karma sırası (37 kova): (16807·no mod 37, no) artan
+    const ids = (b: Uint8Array) => { const d = dv(b); const c = d.getUint16(162, true); const out: number[] = []; let o = 164; for (let i = 0; i < c; i++) { out.push(d.getInt32(o, true)); o += 8 + d.getInt32(o + 4, true) } return out }
+    const nids = ids(mine.read('Services/NameServer'))
+    expect(nids).toHaveLength(28 + 3)
+    const k = (id: number) => ((16807 * id) % 2147483647 % 37) * 1000 + id
+    expect(nids.map(k)).toEqual([...nids.map(k)].sort((x, y) => x - y))
     // TagDatabase başlık uzunluğu
     const t = mine.read('Services/TagDatabase')
     expect(dv(t).getInt32(4, true)).toBe(t.length - 9)

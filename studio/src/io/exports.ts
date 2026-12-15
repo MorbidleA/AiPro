@@ -122,7 +122,7 @@ export async function buildZip(p: Project, sel: ExportSel): Promise<{ blob: Blob
     f.file('Degiskenler_VijeoDesigner.csv', hmiVariablesCsv(p))
     if (p.hmi.vdzTemplate) {
       try {
-        const r = await patchVdz(fromBase64(p.hmi.vdzTemplate), { ip: p.plc.ethernet.ip, port: 502, unitId: p.plc.ethernet.modbusUnitId, variables: vdzVariables(p) })
+        const r = await patchVdz(fromBase64(p.hmi.vdzTemplate), { ip: p.plc.ethernet.ip, port: 502, unitId: p.plc.ethernet.modbusUnitId, variables: vdzVariables(p), projectName: p.name })
         f.file(`${safe(p.name)}.vdz`, r.data)
         if (!r.changed) warnings.push('HMI: şablon .vdz içinde Modbus TCP ekipmanı bulunamadı, IP yamalanmadı')
         warnings.push(...r.warnings)
