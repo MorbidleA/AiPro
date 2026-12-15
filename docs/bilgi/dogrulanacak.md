@@ -14,3 +14,8 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 - [ ] .vdz içine değişken/ekran yazmak (TagDatabase, GraphicalObject ikili; çok değişkenli/nesneli örnek gerekli)
 - [ ] TM241 + Vijeo Designer SoMachine Network ekipman/sembol ayrıntıları
 - [ ] HMI model çözünürlükleri (katalogla).
+
+## ME Basic "not an EcoStruxure Machine Expert - Basic file, or corrupted" hatası
+`ornekler/Ornek_TM221CE40T.smbp` açılmadı. Sebebi ayırmak için `ornekler/teshis/` altındaki dosyaların her biri şablona tek bir değişiklik ekler:
+1 IP · 2 Modbus sunucu · 3 G/Ç sembolü · 4 %M sembolü · 5 basit IL basamağı · 6 Türkçe basamak adı · 7 karşılaştırma/işlem bloğu · 8 S/R · 9 POU adı.
+- [ ] Hangilerinin açıldığı

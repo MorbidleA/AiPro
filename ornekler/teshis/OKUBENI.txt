@@ -1,0 +1,12 @@
+Her dosya sizin bos TM221CE40T projenize TEK bir degisiklik ekler.
+Hepsini ME Basic'te acmayi deneyin, hangilerinin hata verdigini yazin.
+
+1_sadece_ip              IP 192.168.35.101 / 255.255.255.0
+2_sadece_modbus_sunucu   Modbus TCP sunucu acik
+3_io_sembol              %I0.0 ve %Q0.0'a sembol + yorum
+4_bellek_sembol          %M0'a sembol + yorum (MemoryBits)
+5_il_basit               rung0 + IL basamak: LD %I0.0 / ST %Q0.0
+6_il_turkce_ad           5 ile ayni, basamak adi/yorumu Turkce karakterli
+7_il_blok                IL'de karsilastirma ve islem blogu
+8_il_set_reset           IL'de S / R
+9_pou_adi                POU adi Ana_Program

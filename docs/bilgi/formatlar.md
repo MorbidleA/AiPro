@@ -36,3 +36,10 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - Değişken Düzenleyici sütunları: `Name, Data Type, Data Source, Scan Group, Device Address, Alarm Group, Logging Group, Alias Name` → örn. `BOOL01,BOOL,External,ModbusEquipment01,%M0,Disabled,None,`.
 - TM221 ile Modbus TCP'de adres doğrudan PLC adresidir (%M0, %MW10, %MD20, %MF30).
 - TM241 + Vijeo Designer: Modbus yerine Machine Expert native (SoMachine Network, Symbol Configuration'da yayınlanan `Application.GVL.<ad>`) tercih edilir.
+
+### .vdz değişken kayıtları (Services/TagDatabase) — 4 değişkenli örnekten çıkarıldı
+- Akış başı: int32 9, int32 (akış boyu − 9).
+- Kullanıcı değişkenleri ardışık kayıtlar: `DA 50 ED 1C` + int32 kayıt no (0x1C, 0x1D…) + int32 sınıf 0x0FA5 + `EF EF EF EF` + int32 (özellik sayısı + 1) + özellikler + 8 sıfır bayt. Liste `DA 50 ED 1C DA 50 ED 1C` ile biter.
+- Özellik = int32 kimlik, int32 tür, değer. Türler: 1/3/6/7/0x0E/0x0F/0x10 = int32, 4 = metin (int32 karakter sayısı + UTF-16, sonlandırıcısız), 5 = double, 0x14 = int dizisi (sayı + int32'ler).
+- Görülen kimlikler: 0x01/0x02 veri tipi kodu (INT 8, Integer 7, DINT 0x0A, REAL 2; BOOL'da 0x01 yok, 0x02=8), 0x04 (tür 0x10) NameServer'daki ad numarası (0x43…), 0x08 başlangıç değeri, 0x2B cihaz adresi (`%M0`, `%MW0`, `%MW1`, `%MF2`, `%MD10`), 0x2F (0x0E, 0), 0x30 (0x0F, 1) yalnız DINT'te, 0x15–0x25 ve 0x37–0x3A REAL ölçek/limit double'ları (0..100), 0x4F [0x56, 7, 1] (tarama grubu?), 0x64 (tür 6) sıradaki nesne no (0x2F, 0x30…).
+- Değişken eklenince akışın 163–957 arası (sistem değişkeni dizini/hash tablosu gibi) ve NameServer, LangManagerData da değişiyor; akış büyüdüğü için OLE dosyasının yeniden kurulması gerekir. → Yazma henüz yok.
