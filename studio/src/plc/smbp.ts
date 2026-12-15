@@ -2,7 +2,7 @@
 // .smbp düz XML'dir (ProjectDescriptor). En güvenilir yol: kullanıcının Machine Expert Basic'te
 // oluşturduğu (donanımı ayarlanmış) boş projeyi ŞABLON olarak almak ve sadece programı + sembolleri yamalamak.
 import { ilToLadder, ladderXml } from './ladder'
-import type { DataType, PlcProject, Pou, Rung, Tag, TimerBase, TimerCfg } from '../model/types'
+import type { CounterCfg, DataType, PlcProject, Pou, Rung, Tag, TimerBase, TimerCfg } from '../model/types'
 import { newRung, newTag, uid } from '../model/defaults'
 import { buildIoList } from '../model/addressing'
 import { baseModuleRef, findController, findModule } from '../model/catalog'
@@ -79,6 +79,8 @@ export function importSmbp(xml: string): SmbpImport {
     const ty = txt(te, 'Type').toUpperCase()
     timers.push({ address, type: ty === 'TOF' || ty === 'TP' ? ty : 'TON', base: base ?? '1s', preset: +txt(te, 'Preset') || 0 })
   }
+  const counters: CounterCfg[] = all(doc, 'Counter').map(c => ({ address: txt(c, 'Address').toUpperCase(), preset: +txt(c, 'Preset') || 0 }))
+    .filter(c => /^%C\d+$/.test(c.address))
   return {
     name: txt(root, 'Name') || 'İçe Aktarılan',
     warnings,
@@ -87,7 +89,7 @@ export function importSmbp(xml: string): SmbpImport {
       controller: controller || 'TM221CE24T',
       modules,
       ethernet: { ip: ip || '192.168.1.10', mask: (eth && txt(eth, 'SubnetMask')) || '255.255.255.0', gateway: (eth && txt(eth, 'GatewayAddress')) || '0.0.0.0', modbusServer: true, modbusUnitId: 255 },
-      tags, pous, timers,
+      tags, pous, timers, counters,
       smbpTemplate: xml, // içe aktarılan proje aynı zamanda şablon olur
     },
   }
@@ -175,6 +177,18 @@ export function usedTimers(plc: PlcProject): TimerCfg[] {
     if (a && /^%TM\d+$/.test(a) && !map.has(a)) map.set(a, { address: a, type: 'TON', base: '1s', preset: 0 })
   }
   return [...map.values()].sort((a, b) => +a.address.slice(3) - +b.address.slice(3))
+}
+
+/** Programda geçen %C'ler + tanımlı olanlar (varsayılan ön ayar 0) */
+export function usedCounters(plc: PlcProject): CounterCfg[] {
+  const map = new Map<string, CounterCfg>()
+  for (const c of plc.counters ?? []) map.set(c.address.toUpperCase(), c)
+  const byName = new Map(plc.tags.map(t => [t.name.toUpperCase(), t.address.toUpperCase()]))
+  for (const pou of plc.pous) for (const r of pou.rungs) for (const m of r.il.matchAll(/%C\d+|\b[A-Za-z_]\w*\b/gi)) {
+    const a = /^%C\d/i.test(m[0]) ? m[0].toUpperCase() : byName.get(m[0].toUpperCase())
+    if (a && /^%C\d+$/.test(a) && !map.has(a)) map.set(a, { address: a, preset: 0 })
+  }
+  return [...map.values()].sort((a, b) => +a.address.slice(2) - +b.address.slice(2))
 }
 
 export function exportSmbp(plc: PlcProject, projectName: string): SmbpExport {
@@ -282,6 +296,25 @@ function patchTemplate(plc: PlcProject): SmbpExport {
       if (t.type !== 'TON') setChild(doc, el, 'Type', t.type) // Base'den sonra <Type>TOF|TP</Type> (ME Basic'te doğrulandı)
       else kid(el, 'Type')?.remove()
       if (!t.preset) warnings.push(`${t.address}: ön ayar (Preset) 0`)
+    }
+  }
+
+  // --- Sayaçlar (SoftwareConfiguration/Counters/Counter: Address, Index, Preset) ---
+  const countersEl = swc ? kid(swc, 'Counters') : undefined
+  const cts = usedCounters(plc)
+  if (cts.length && !countersEl) warnings.push('Şablonda Counters bölümü yok; sayaçları ME Basic\'te ayarlayın.')
+  if (countersEl) {
+    for (const c of cts) {
+      const idx = +c.address.slice(2)
+      let el = Array.from(countersEl.children).find(x => txt(x, 'Address').toUpperCase() === c.address)
+      if (!el) {
+        el = doc.createElementNS(countersEl.namespaceURI, 'Counter')
+        for (const n of ['Address', 'Index', 'Preset']) el.appendChild(doc.createElementNS(countersEl.namespaceURI, n))
+        setChild(doc, el, 'Address', c.address)
+        setChild(doc, el, 'Index', String(idx))
+        countersEl.insertBefore(el, Array.from(countersEl.children).find(x => +txt(x, 'Index') > idx) ?? null)
+      }
+      setChild(doc, el, 'Preset', String(Math.max(0, Math.min(65535, Math.round(c.preset)))))
     }
   }
 

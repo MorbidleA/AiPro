@@ -193,6 +193,26 @@
         "hmi": true,
         "scada": true,
         "access": "R"
+      },
+      {
+        "id": "t4d55575d",
+        "name": "SAYAC_RESET",
+        "dataType": "BOOL",
+        "address": "%M6",
+        "comment": "HMI: bakım sayacını sıfırla",
+        "hmi": true,
+        "scada": true,
+        "access": "R"
+      },
+      {
+        "id": "t70966076",
+        "name": "BAKIM_GEREKLI",
+        "dataType": "BOOL",
+        "address": "%M7",
+        "comment": "100 çalıştırmada bakım",
+        "hmi": true,
+        "scada": true,
+        "access": "R"
       }
     ],
     "pous": [
@@ -227,6 +247,12 @@
             "comment": "Her çalışmada say (kenar %M2 üzerinde)"
           },
           {
+            "id": "r48b1cd9c",
+            "il": "BLK   %C0\nLD    SAYAC_RESET\nR\nLD    MOTOR1_RUN\nCU\nOUT_BLK\nLD    D\nST    BAKIM_GEREKLI\nEND_BLK",
+            "name": "Bakım sayacı",
+            "comment": "%C0: her çalıştırmayı sayar, 100'de bakım"
+          },
+          {
             "id": "r_mxojnqyc1aune5",
             "il": "LD    1\n[ SEVIYE := AI_SEVIYE / 10 ]",
             "name": "Ölçek",
@@ -258,7 +284,7 @@
           },
           {
             "id": "r_mxojnqyc1frmak",
-            "il": "LD    1\nR     HMI_START\nR     HMI_STOP\nR     ALARM_RESET",
+            "il": "LD    1\nR     HMI_START\nR     HMI_STOP\nR     ALARM_RESET\nR     SAYAC_RESET",
             "name": "HMI reset",
             "comment": "HMI butonlarını sıfırla"
           }
@@ -275,6 +301,12 @@
         "type": "TON",
         "base": "1s",
         "preset": 3
+      }
+    ],
+    "counters": [
+      {
+        "address": "%C0",
+        "preset": 100
       }
     ]
   },

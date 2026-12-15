@@ -5,7 +5,7 @@
 //    Dikey bağlantı hücrenin SAĞ kenarındadır: üst hücrede Down, alttakinde Up.
 //  - Boş hücre üzerinden geçen dikey: VerticalLine; yatay dolgu: Line.
 // Desteklenmeyen yapılar (kenar F, STN, MPS/MPP, blok komutları) için null döner -> basamak IL kalır.
-import { parseIl, type LNode, type LOutput } from './il'
+import { BLOCK_PINS, parseIl, type BlockInfo, type BlockKind, type LNode, type LOutput } from './il'
 
 export type Conn = 'Up' | 'Down' | 'Left' | 'Right'
 export interface LadderCell {
@@ -125,49 +125,91 @@ function outputCell(o: LOutput, r: number): LadderCell | null {
 }
 
 /** IL satırlarından (adresler çözülmüş) ME Basic merdiven hücreleri. Çizilemezse null. */
+/** Çıkışları (row) satırından başlayarak yerleştirir; ifade `from` sütununda biter. */
+function placeOutputs(g: Grid, outs: LOutput[], row: number, from: number) {
+  const multi = outs.length > 1
+  const fan = LAST - 2
+  const fillTo = multi ? fan : outs[0].kind === 'OP' ? LAST - 2 : LAST - 1
+  for (let x = from; x <= fillTo; x++) g.line(row, x)
+  outs.forEach((o, i) => {
+    const r = row + i
+    const cell = outputCell(o, r)
+    if (!cell) throw new Error('çıkış')
+    if (multi && i > 0) g.vertical(fan, row, r, new Set([r]))
+    if (multi && o.kind !== 'OP') g.line(r, LAST - 1)
+    g.put(cell, o.kind === 'OP' ? 2 : 1)
+  })
+}
+
+/** İfadenin kullanabileceği son sütun (dahil) */
+const exprEndFor = (outs: LOutput[]) => outs.length > 1 ? LAST - 3 : outs[0].kind === 'OP' ? LAST - 2 : LAST - 1
+
+/** Bir ifadeyi (row, 0)'dan yerleştirir, kapladığı genişliği döner. Karşılaştırma ilk hücreye gelmez. */
+function placeExpr(g: Grid, expr: LNode, row: number): number | null {
+  const first = expr.t === 's' ? expr.items[0] : expr
+  const shift = first.t === 'c' && first.cmp ? 1 : 0
+  if (shift) g.line(row, 0)
+  return place(g, expr, row, shift, width(expr)) ? width(expr) + shift : null
+}
+
+const isConstTrue = (e: LNode) => e.t === 'c' && !e.cmp && !e.neg && !e.edge && e.operand === '1'
+
+/** Blok yerleşimi, ME Basic örneklerindeki gibi:
+ *  Zamanlayıcı: satır 0, koşul + 1 boş hücre, IN/Q aynı satırda.
+ *  Sayaç: satır 1, koşul + 2 boş hücre; R,S,CU,CD girişleri blok satırı +0..3, E,D,F çıkışları +0..2. */
+const BLOCK_LAYOUT: Record<BlockKind, { type: string; row: number; gap: number; rows: number }> = {
+  TM: { type: 'Timer', row: 0, gap: 1, rows: 1 },
+  C: { type: 'Counter', row: 1, gap: 2, rows: 4 },
+}
+
+function blockToLadder(b: BlockInfo): LadderCell[] | null {
+  const L = BLOCK_LAYOUT[b.kind]
+  const pins = BLOCK_PINS[b.kind]
+  const g = new Grid()
+  try {
+    // girişler: her pin kendi satırında; dallanan ifade bir sonraki kullanılan pine taşmamalı
+    const used = b.inputs.map(i => pins.in.indexOf(i.pin))
+    const widths: number[] = []
+    for (let k = 0; k < b.inputs.length; k++) {
+      const { expr } = b.inputs[k]
+      if (isConstTrue(expr)) return null
+      const room = (k + 1 < used.length ? used[k + 1] : pins.in.length + 4) - used[k]
+      if (height(expr) > room) return null
+      const w = placeExpr(g, expr, L.row + used[k])
+      if (w === null) return null
+      widths.push(w)
+    }
+    const col = Math.max(...widths) + L.gap
+    const maxEnd = Math.min(...b.outGroups.map(o => exprEndFor(o.outputs)))
+    if (col + 1 > maxEnd) return null
+    b.inputs.forEach((_, k) => { for (let c = widths[k]; c < col; c++) g.line(L.row + used[k], c) })
+    g.put({ type: L.type, row: L.row, col, conn: new Set(['Left', 'Right']), descriptor: b.operand.toUpperCase() }, 2)
+    for (let r = L.row + 1; r < L.row + L.rows; r++) { g.busy.add(g.k(r, col)); g.busy.add(g.k(r, col + 1)) } // blok gövdesi
+    // çıkışlar: tek çıkış grubunda birden çok bobin olabilir; birden çok grupta her pine tek çıkış
+    if (b.outGroups.length > 1 && b.outGroups.some(o => o.outputs.length > 1)) return null
+    for (const og of b.outGroups) placeOutputs(g, og.outputs, L.row + pins.out.indexOf(og.pin), col + 2)
+  } catch {
+    return null
+  }
+  return [...g.cells.values()].sort((a, b) => a.row - b.row || a.col - b.col)
+}
+
+/** IL satırlarından (adresler çözülmüş) ME Basic merdiven hücreleri. Çizilemezse null. */
 export function ilToLadder(lines: string[]): LadderCell[] | null {
   const pr = parseIl(lines.join('\n'))
   if (!pr.ok || !pr.outputs.length) return null
-  let expr = pr.expr
-  if (expr && expr.t === 'c' && !expr.cmp && !expr.neg && !expr.edge && expr.operand === '1') expr = undefined // LD 1 = doğrudan ray
-  const outs = pr.outputs
-  const multi = outs.length > 1
-  // ifadenin kullanabileceği son sütun (dahil)
-  const exprEnd = multi ? LAST - 3 : outs[0].kind === 'OP' ? LAST - 2 : LAST - 1
+  if (pr.block) return blockToLadder(pr.block)
+  const expr = pr.expr && !isConstTrue(pr.expr) ? pr.expr : undefined // LD 1 = doğrudan ray
   const g = new Grid()
   try {
     let ew = 0
     if (expr) {
-      // karşılaştırma bloğu ilk sütuna gelmesin (ME Basic örneğinde önünde Line var)
-      const first = expr.t === 's' ? expr.items[0] : expr
-      const shift = first.t === 'c' && first.cmp ? 1 : 0
-      ew = width(expr) + shift
-      if (ew - 1 > exprEnd || height(expr) > 8) return null
-      if (shift) g.line(0, 0)
-      if (!place(g, expr, 0, shift, width(expr))) return null
+      if (width(expr) > exprEndFor(pr.outputs) || height(expr) > 8) return null
+      const w = placeExpr(g, expr, 0)
+      if (w === null || w - 1 > exprEndFor(pr.outputs)) return null
+      ew = w
     }
-    if (pr.block) {
-      // ME Basic örneği: kontak (0) - Line (1) - Timer (2-3); blok koşuldan bir hücre sonra
-      if (!expr || !/^%TM\d+$/i.test(pr.block.operand)) return null
-      const tcol = ew + 1
-      if (tcol + 1 > exprEnd) return null
-      for (let c = ew; c < tcol; c++) g.line(0, c)
-      g.put({ type: 'Timer', row: 0, col: tcol, conn: new Set(['Left', 'Right']), descriptor: pr.block.operand.toUpperCase() }, 2)
-      // bloğun gövdesi alt satırlara taşar: koşul dalları bloğun altına girmesin
-      ew = tcol + 2
-    }
-    // ifadeden çıkış dağıtım noktasına kadar dolgu
-    const fan = multi ? LAST - 2 : null
-    const fillTo = multi ? LAST - 2 : outs[0].kind === 'OP' ? LAST - 2 : LAST - 1
-    for (let x = ew; x <= fillTo; x++) g.line(0, x)
-    outs.forEach((o, i) => {
-      const cell = outputCell(o, i)
-      if (!cell) throw new Error('çıkış')
-      if (multi && i > 0) g.vertical(fan!, 0, i, new Set([i]))
-      if (multi && o.kind !== 'OP') g.line(i, LAST - 1)
-      g.put(cell, o.kind === 'OP' ? 2 : 1)
-    })
-    if (multi) g.vertical(fan!, 0, outs.length - 1, new Set(outs.map((_, i) => i)))
+    placeOutputs(g, pr.outputs, 0, ew)
   } catch {
     return null
   }

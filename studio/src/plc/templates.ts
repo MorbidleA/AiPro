@@ -1,5 +1,5 @@
 // Hazır fonksiyon şablonları: her şablon TM221 (IL basamakları) ve TM241 (ST) kodu üretir.
-import type { DataType, PlcFamily, TimerCfg } from '../model/types'
+import type { CounterCfg, DataType, PlcFamily, TimerCfg } from '../model/types'
 
 export interface TplParam {
   key: string
@@ -18,6 +18,8 @@ export interface TplResult {
   notes: string[]
   /** TM221 zamanlayıcı yapılandırması (ME Basic Timers bölümüne yazılır) */
   timers?: TimerCfg[]
+  /** TM221 sayaç yapılandırması */
+  counters?: CounterCfg[]
 }
 
 export interface Template {
@@ -62,6 +64,21 @@ export const TEMPLATES: Template[] = [
         : { address: `%TM${i}`, type: 'TON', base: '100ms', preset: Math.round(+p.sec * 10) }],
       st: L(`tonGecikme${i}(IN := ${p.in}, PT := T#${p.sec}S);`, `${p.out} := tonGecikme${i}.Q;`),
       stDecl: [`tonGecikme${i} : TON;`], notes: Number.isInteger(+p.sec) ? [] : ['Kesirli süre 100 ms taban ile yazılır'],
+    }),
+  },
+  {
+    id: 'ctu', name: 'Sayaç (yukarı)', desc: 'Darbeleri sayar, ön ayara ulaşınca çıkış verir',
+    params: [
+      { key: 'cu', label: 'Sayma girişi', dataType: 'BOOL', def: 'SAYAC_GIRIS' },
+      { key: 'rst', label: 'Reset', dataType: 'BOOL', def: 'SAYAC_RESET' },
+      { key: 'out', label: 'Ön ayara ulaştı', dataType: 'BOOL', def: 'SAYAC_TAMAM' },
+      { key: 'pv', label: 'Ön ayar', dataType: 'INT', def: '10', kind: 'number' },
+    ],
+    build: (p, _f, i) => ({
+      rungs: [{ name: `Sayaç ${i}`, comment: `%C${i}: ${p.pv} adet (CU sayar, R sıfırlar, D = ön ayara ulaştı)`, il: L(`BLK   %C${i}`, `LD    ${p.rst}`, `R`, `LD    ${p.cu}`, `CU`, `OUT_BLK`, `LD    D`, `ST    ${p.out}`, `END_BLK`) }],
+      counters: [{ address: `%C${i}`, preset: Math.max(0, Math.min(65535, Math.round(+p.pv) || 0)) }],
+      st: L(`sayac${i}(CU := ${p.cu}, RESET := ${p.rst}, PV := ${p.pv});`, `${p.out} := sayac${i}.Q;`),
+      stDecl: [`sayac${i} : CTU;`], notes: [],
     }),
   },
   {

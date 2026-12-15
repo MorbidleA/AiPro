@@ -18,8 +18,8 @@ export interface ParsedRung {
   error?: string
   expr?: LNode
   outputs: LOutput[]
-  /** BLK %TMi ... END_BLK: giriş koşulu expr, Q çıkışına bağlı çıkışlar outputs */
-  block?: { operand: string }
+  /** BLK ... END_BLK fonksiyon bloğu (zamanlayıcı %TM, sayaç %C). Zamanlayıcıda expr = IN, outputs = Q çıkışları. */
+  block?: BlockInfo
 }
 
 const stripComment = (l: string) => l.replace(/\(\*.*?\*\)/g, '').replace(/\/\/.*$/, '').trim()
@@ -37,18 +37,56 @@ function contact(op: string, operand: string): LNode {
   return { t: 'c', operand: cmp ? operand.replace(/^\[\s*|\s*\]$/g, '') : operand, neg: neg && !edge, edge, cmp }
 }
 
-/** ME Basic zamanlayıcı bloğu: BLK %TMi / <koşul> / IN / OUT_BLK / LD Q / <çıkışlar> / END_BLK */
+export type BlockKind = 'TM' | 'C'
+export interface BlockInfo {
+  operand: string
+  kind: BlockKind
+  inputs: { pin: string; expr: LNode }[]
+  outGroups: { pin: string; outputs: LOutput[] }[]
+}
+/** ME Basic blok pinleri (sıra = IL ve LD'deki satır sırası) */
+export const BLOCK_PINS: Record<BlockKind, { in: string[]; out: string[] }> = {
+  TM: { in: ['IN'], out: ['Q'] },
+  C: { in: ['R', 'S', 'CU', 'CD'], out: ['E', 'D', 'F'] },
+}
+
+/** BLK %TMi|%Ci / (koşul / PIN)* / OUT_BLK / (LD PIN / çıkışlar)* / END_BLK */
 function parseBlock(lines: string[]): ParsedRung {
-  const U = lines.map(l => l.replace(/\s+/g, ' ').toUpperCase())
-  const m = U[0].match(/^BLK (%TM\d+)$/)
-  const iIn = U.indexOf('IN'), iOut = U.indexOf('OUT_BLK'), iEnd = U.indexOf('END_BLK')
-  if (!m || iIn < 2 || iOut !== iIn + 1 || U[iOut + 1] !== 'LD Q' || iEnd !== U.length - 1 || iEnd <= iOut + 2)
-    return { ok: false, error: 'Blok biçimi desteklenmiyor (BLK %TMi / koşul / IN / OUT_BLK / LD Q / çıkışlar / END_BLK)', outputs: [] }
-  const cond = parseIl(lines.slice(1, iIn).join('\n'))
-  if (!cond.ok || cond.outputs.length || !cond.expr) return { ok: false, error: cond.error ?? 'Zamanlayıcı giriş koşulu çözülemedi', outputs: [] }
-  const out = parseIl(['LD    Q', ...lines.slice(iOut + 2, iEnd)].join('\n'))
-  if (!out.ok || !out.outputs.length || out.expr?.t !== 'c') return { ok: false, error: out.error ?? 'Zamanlayıcı çıkışı çözülemedi (LD Q sonrası sadece ST/S/R)', outputs: [] }
-  return { ok: true, expr: cond.expr, outputs: out.outputs, block: { operand: m[1] } }
+  const fail = (error: string): ParsedRung => ({ ok: false, error, outputs: [] })
+  const U = lines.map(l => l.replace(/\s+/g, ' ').trim().toUpperCase())
+  const m = U[0].match(/^BLK (%TM\d+|%C\d+)$/)
+  if (!m) return fail('Sadece %TM (zamanlayıcı) ve %C (sayaç) blokları destekleniyor')
+  const kind: BlockKind = m[1].startsWith('%TM') ? 'TM' : 'C'
+  const pins = BLOCK_PINS[kind]
+  const iOut = U.indexOf('OUT_BLK')
+  if (iOut < 0 || U[U.length - 1] !== 'END_BLK') return fail('OUT_BLK / END_BLK eksik')
+  const inputs: BlockInfo['inputs'] = []
+  let buf: string[] = []
+  let last = -1
+  for (let i = 1; i < iOut; i++) {
+    const k = pins.in.indexOf(U[i])
+    if (k < 0) { buf.push(lines[i]); continue }
+    if (k <= last) return fail(`${U[i]} girişi sırası hatalı (${pins.in.join(', ')})`)
+    const c = parseIl(buf.join('\n'))
+    if (!c.ok || c.outputs.length || !c.expr) return fail(c.error ?? `${U[i]} girişinin koşulu çözülemedi`)
+    inputs.push({ pin: U[i], expr: c.expr }); buf = []; last = k
+  }
+  if (buf.length || !inputs.length) return fail('Blok girişi yok veya pin adı eksik')
+  const outGroups: BlockInfo['outGroups'] = []
+  let i = iOut + 1
+  last = -1
+  while (i < U.length - 1) {
+    const mm = U[i].match(/^LD (\w+)$/)
+    const k = mm ? pins.out.indexOf(mm[1]) : -1
+    if (k <= last) return fail(`Blok çıkışı "LD ${pins.out.join('|')}" ile başlamalı`)
+    let j = i + 1
+    while (j < U.length - 1 && !(/^LD (\w+)$/.test(U[j]) && pins.out.includes(U[j].slice(3)))) j++
+    const o = parseIl(['LD    X', ...lines.slice(i + 1, j)].join('\n'))
+    if (!o.ok || !o.outputs.length || o.expr?.t !== 'c') return fail(o.error ?? `${pins.out[k]} çıkışı çözülemedi (sadece ST/S/R)`)
+    outGroups.push({ pin: pins.out[k], outputs: o.outputs }); last = k; i = j
+  }
+  if (!outGroups.length) return fail('Blok çıkışı yok')
+  return { ok: true, expr: inputs[0].expr, outputs: outGroups.flatMap(g => g.outputs), block: { operand: m[1], kind, inputs, outGroups } }
 }
 
 export function parseIl(il: string): ParsedRung {
@@ -175,14 +213,56 @@ const STYLE = `<style>.w{stroke:#1d3557;stroke-width:2;fill:none}.f{fill:none}.r
 .box{fill:#fff7e0;stroke:#b7791f;stroke-width:1.5}.t{font:12px Segoe UI,Arial,sans-serif;text-anchor:middle;fill:#1d3557}
 .n{font-weight:600}.a{fill:#7b8794;font-size:11px}.e{font-weight:700;font-size:13px}.cmp{font-family:Consolas,monospace;font-size:11px}</style>`
 
+/** Zamanlayıcı / sayaç bloğu: girişler pin satırlarında, kutu, çıkışlar pin satırlarında */
+function blockSvg(b: BlockInfo, res: Resolver, minCols: number): string {
+  const pins = BLOCK_PINS[b.kind]
+  const rows = Math.max(pins.in.length, pins.out.length)
+  const iw = Math.max(1, ...b.inputs.map(i => w(i.expr)))
+  const cols = Math.max(iw + 2, minCols)
+  const outW = 2 * CW
+  // her pin satırı, o pindeki ifadenin yüksekliği kadar yer kaplar
+  const rowH = pins.in.map(pn => { const i = b.inputs.find(x => x.pin === pn); return i ? h(i.expr) : 1 })
+  const outRows = pins.out.map(pn => b.outGroups.find(g => g.pin === pn)?.outputs.length ?? 1)
+  const yIn: number[] = []; let acc = 0
+  for (let k = 0; k < rows; k++) { yIn.push(acc); acc += Math.max(rowH[k] ?? 1, outRows[k] ?? 1) }
+  const H = acc * CH + 10
+  const W = RAIL * 2 + cols * CW + outW
+  const x0 = RAIL, bx = x0 + iw * CW + 20, bw = CW - 10
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${STYLE}`
+  s += `<line x1="${RAIL / 2}" y1="4" x2="${RAIL / 2}" y2="${H - 4}" class="rail"/><line x1="${W - RAIL / 2}" y1="4" x2="${W - RAIL / 2}" y2="${H - 4}" class="rail"/>`
+  const r = res(b.operand)
+  s += `<rect x="${bx}" y="10" width="${bw}" height="${H - 20}" class="box"/>`
+  s += `<text x="${bx + bw / 2}" y="${H / 2}" class="t n">${esc(clip(r.name ?? b.operand))}</text>`
+  if (r.name) s += `<text x="${bx + bw / 2}" y="${H / 2 + 15}" class="t a">${esc(b.operand)}</text>`
+  pins.in.forEach((pn, k) => {
+    const y = yIn[k] * CH, cy = y + CH / 2 + 6
+    s += `<text x="${bx + 4}" y="${cy + 4}" class="t a" style="text-anchor:start">${pn}</text>`
+    const inp = b.inputs.find(x => x.pin === pn)
+    if (!inp) return
+    s += drawNode(inp.expr, x0, y, res)
+    s += `<line x1="${x0 + w(inp.expr) * CW}" y1="${cy}" x2="${bx}" y2="${cy}" class="w"/>`
+  })
+  const ox = x0 + cols * CW
+  pins.out.forEach((pn, k) => {
+    const y = yIn[k] * CH, cy = y + CH / 2 + 6
+    s += `<text x="${bx + bw - 4}" y="${cy + 4}" class="t a" style="text-anchor:end">${pn}</text>`
+    const g = b.outGroups.find(x => x.pin === pn)
+    if (!g) return
+    s += `<line x1="${bx + bw}" y1="${cy}" x2="${ox}" y2="${cy}" class="w"/>`
+    g.outputs.forEach((o, i) => { s += drawOutput(o, ox, y + i * CH, outW, res) })
+    if (g.outputs.length > 1) s += `<line x1="${ox}" y1="${cy}" x2="${ox}" y2="${cy + (g.outputs.length - 1) * CH}" class="w"/>`
+  })
+  return s + '</svg>'
+}
+
 /** IL basamağını merdiven SVG'sine çevirir. Çizilemiyorsa null döner. */
 export function rungToSvg(il: string, res: Resolver, minCols = 6): { svg: string | null; error?: string } {
   const p = parseIl(il)
   if (!p.ok) return { svg: null, error: p.error }
   if (!p.expr && !p.outputs.length) return { svg: null, error: 'Boş basamak' }
-  const ew0 = p.expr ? w(p.expr) : 0
-  const ew = ew0 + (p.block ? 1 : 0)
-  const eh = Math.max(p.expr ? h(p.expr) : 1, p.block ? 2 : 1)
+  if (p.block) return { svg: blockSvg(p.block, res, minCols) }
+  const ew = p.expr ? w(p.expr) : 0
+  const eh = p.expr ? h(p.expr) : 1
   const outW = 2 * CW
   const cols = Math.max(ew + 1, minCols)
   const outs = p.outputs.length ? p.outputs : [{ kind: 'OP', operand: '' } as LOutput]
@@ -192,14 +272,6 @@ export function rungToSvg(il: string, res: Resolver, minCols = 6): { svg: string
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${STYLE}`
   s += `<line x1="${RAIL / 2}" y1="4" x2="${RAIL / 2}" y2="${H - 4}" class="rail"/><line x1="${W - RAIL / 2}" y1="4" x2="${W - RAIL / 2}" y2="${H - 4}" class="rail"/>`
   if (p.expr) s += drawNode(p.expr, x0, 0, res)
-  if (p.block) {
-    const bx = x0 + ew0 * CW, cy = CH / 2 + 6, r = res(p.block.operand)
-    s += `<line x1="${bx}" y1="${cy}" x2="${bx + 14}" y2="${cy}" class="w"/><rect x="${bx + 14}" y="${cy - 18}" width="${CW - 28}" height="${CH + 20}" class="box"/>`
-    s += `<line x1="${bx + CW - 14}" y1="${cy}" x2="${bx + CW}" y2="${cy}" class="w"/>`
-    s += `<text x="${bx + CW / 2}" y="${cy - 22}" class="t n">${esc(clip(r.name ?? p.block.operand))}</text>`
-    s += `<text x="${bx + 22}" y="${cy + 4}" class="t a" style="text-anchor:start">IN</text><text x="${bx + CW - 22}" y="${cy + 4}" class="t a" style="text-anchor:end">Q</text>`
-    s += `<text x="${bx + CW / 2}" y="${cy + 30}" class="t">${esc(p.block.operand)}</text>`
-  }
   const ex = x0 + ew * CW
   const ox = x0 + cols * CW
   const cy0 = CH / 2 + 6
@@ -247,15 +319,33 @@ export function rungToSt(il: string, nameOf: (op: string) => string, edgeCounter
     const j = parts.join(' OR ')
     return top ? j : `(${j})`
   }
-  let cond = p.expr ? ex(p.expr) : 'TRUE'
+  let cond = p.block?.kind === 'C' ? 'TRUE' : p.expr ? ex(p.expr) : 'TRUE'
   const out: string[] = [...pre]
-  if (p.block) {
+  if (p.block?.kind === 'TM') {
     // TM221 %TMi -> TON örneği; süre (PT) ME Expert'te ayarlanmalı
     const inst = nameOf(p.block.operand).replace(/[^\w]/g, '_')
     edgeInstances.push(`${inst} : TON;`)
     warnings.push(`${p.block.operand}: TON örneği ${inst} oluşturuldu, PT süresini ayarlayın`)
     out.push(`${inst}(IN := ${cond}, PT := T#0S);`)
     cond = `${inst}.Q`
+  } else if (p.block?.kind === 'C') {
+    // TM221 %Ci -> CTUD: R->RESET, S->LOAD, CU, CD; D (ön ayara ulaştı) ~ CV = PV
+    const inst = nameOf(p.block.operand).replace(/[^\w]/g, '_')
+    edgeInstances.push(`${inst} : CTUD;`)
+    warnings.push(`${p.block.operand}: CTUD örneği ${inst}; PV ön ayarını girin. E/F taşma çıkışlarının karşılığı yok.`)
+    const pin = (n: string) => { const i = p.block!.inputs.find(x => x.pin === n); return i ? ex(i.expr) : 'FALSE' }
+    out.push(`${inst}(CU := ${pin('CU')}, CD := ${pin('CD')}, RESET := ${pin('R')}, LOAD := ${pin('S')}, PV := 0);`)
+    for (const g of p.block.outGroups) {
+      const c = g.pin === 'D' ? `(${inst}.CV = ${inst}.PV)` : g.pin === 'E' ? 'FALSE (* E: alt taşma *)' : 'FALSE (* F: üst taşma *)'
+      for (const o of g.outputs) {
+        const t = nameOf(o.operand)
+        if (o.kind === 'ST') out.push(`${t} := ${c};`)
+        else if (o.kind === 'STN') out.push(`${t} := NOT ${c};`)
+        else if (o.kind === 'S') out.push(`IF ${c} THEN ${t} := TRUE; END_IF`)
+        else if (o.kind === 'R') out.push(`IF ${c} THEN ${t} := FALSE; END_IF`)
+      }
+    }
+    return { code: out.join('\n'), edgeInstances, warnings }
   }
   for (const o of p.outputs) {
     const t = o.kind === 'OP' ? '' : nameOf(o.operand)

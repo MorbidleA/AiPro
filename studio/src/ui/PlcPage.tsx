@@ -8,7 +8,7 @@ import { rungToSvg } from '../plc/il'
 import { TEMPLATES, type Template } from '../plc/templates'
 import { gvlText } from '../plc/plcopen'
 import { readFileText } from '../io/imports'
-import { TIMER_BASE_MS, importSmbp, usedTimers } from '../plc/smbp'
+import { TIMER_BASE_MS, importSmbp, usedCounters, usedTimers } from '../plc/smbp'
 import { Modal, Warnings, toast } from './common'
 
 type Sub = 'hw' | 'tags' | 'prog' | 'tpl'
@@ -247,6 +247,7 @@ function LadderProgram({ p }: { p: Project }) {
         {!pou ? <p className="muted">POU ekleyin.</p> : <>
           <PouHeader pou={pou} />
           <TimerTable plc={p.plc} />
+          <CounterTable plc={p.plc} />
           <datalist id="taglist">{tags.map(t => <option key={t.id} value={t.name}>{t.address}</option>)}</datalist>
           {pou.rungs.map((r, i) => {
             const svg = rungToSvg(r.il, res)
@@ -310,6 +311,27 @@ function TimerTable({ plc }: { plc: PlcProject }) {
     </div>)
 }
 
+/** TM221 %C ön ayarları */
+function CounterTable({ plc }: { plc: PlcProject }) {
+  const list = usedCounters(plc)
+  if (!list.length) return null
+  const sym = new Map(plc.tags.map(t => [t.address.toUpperCase(), t.name]))
+  return (
+    <div className="card" style={{ marginBottom: 10 }}>
+      <b>Sayaçlar</b> <span className="muted">(ME Basic: Tools &gt; Counters · girişler R, S, CU, CD · çıkışlar E alt taşma, D ön ayara ulaştı, F üst taşma)</span>
+      <table className="tbl" style={{ marginTop: 6 }}>
+        <thead><tr><th>Adres</th><th>Sembol</th><th>Ön ayar</th><th>Değer / ön ayar adresi</th></tr></thead>
+        <tbody>{list.map(c => (
+          <tr key={c.address}>
+            <td>{c.address}</td><td>{sym.get(c.address) ?? ''}</td>
+            <td><input type="number" min={0} max={65535} value={c.preset} style={{ width: 90, color: c.preset ? undefined : 'var(--err)' }}
+              onChange={e => update(d => { d.plc.counters = [...(d.plc.counters ?? []).filter(x => x.address !== c.address), { address: c.address, preset: Math.max(0, Math.min(65535, +e.target.value || 0)) }] }, 'ct' + c.address)} /></td>
+            <td className="muted">{c.address}.V · {c.address}.P</td>
+          </tr>))}</tbody>
+      </table>
+    </div>)
+}
+
 // ---------------- TM241 ST ----------------
 function StProgram({ p }: { p: Project }) {
   const [pou, sel, setSel] = usePouSel(p)
@@ -362,7 +384,7 @@ function TemplateForm({ p, tpl, onClose, onDone }: { p: Project; tpl: Template; 
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(tpl.params.map(x => [x.key, x.def])))
   const [pouId, setPouId] = useState(p.plc.pous[0]?.id ?? '')
   const idx = p.plc.family === 'TM221'
-    ? usedTimers(p.plc).reduce((a, t) => Math.max(a, +t.address.slice(3) + 1), 0)
+    ? (tpl.id === 'ctu' ? usedCounters(p.plc).reduce((a, c) => Math.max(a, +c.address.slice(2) + 1), 0) : usedTimers(p.plc).reduce((a, t) => Math.max(a, +t.address.slice(3) + 1), 0))
     : p.plc.pous.reduce((a, x) => a + (x.body.match(/\bTON\b/g)?.length ?? 0), 0)
   const preview = tpl.build(vals, p.plc.family, idx)
   const missing = tpl.params.filter(x => x.kind !== 'number' && !p.plc.tags.some(t => t.name.toUpperCase() === vals[x.key].toUpperCase()))
@@ -375,6 +397,7 @@ function TemplateForm({ p, tpl, onClose, onDone }: { p: Project; tpl: Template; 
         if (pou.rungs.length === 1 && !pou.rungs[0].il.trim()) pou.rungs = []
         pou.rungs.push(...preview.rungs.map(r => newRung(r.il, r.name, r.comment)))
         for (const t of preview.timers ?? []) d.plc.timers = [...(d.plc.timers ?? []).filter(x => x.address !== t.address), t]
+        for (const c of preview.counters ?? []) d.plc.counters = [...(d.plc.counters ?? []).filter(x => x.address !== c.address), c]
       } else {
         pou.body = (pou.body ? pou.body + '\n\n' : '') + `// ---- ${tpl.name} ----\n${preview.st}`
         if (preview.stDecl.length) pou.declaration = pou.declaration.replace(/(VAR\b[^\n]*\n)/, `$1${preview.stDecl.map(x => '\t' + x).join('\n')}\n`)

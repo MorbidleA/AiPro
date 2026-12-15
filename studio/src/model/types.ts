@@ -73,6 +73,12 @@ export interface TimerCfg {
   preset: number
 }
 
+/** TM221 %Ci yapılandırması (ME Basic: SoftwareConfiguration/Counters/Counter) */
+export interface CounterCfg {
+  address: string
+  preset: number
+}
+
 export interface PlcProject {
   family: PlcFamily
   controller: string
@@ -82,6 +88,8 @@ export interface PlcProject {
   pous: Pou[]
   /** TM221 zamanlayıcıları (%TM). Programda kullanılıp burada olmayanlar TON / 1 s / 0 kabul edilir. */
   timers?: TimerCfg[]
+  /** TM221 sayaçları (%C), ön ayar 0..65535 */
+  counters?: CounterCfg[]
   /** İçe aktarılan / kullanıcının verdiği boş .smbp şablonu (ham XML). Export bunu yamalar. */
   smbpTemplate?: string
   smbpTemplateName?: string

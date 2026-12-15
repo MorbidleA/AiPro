@@ -98,3 +98,32 @@ describe('zaman tabanları (ME Basic Z7 örneği)', () => {
     expect(types(a[2])).toEqual(types(b[2]))
   })
 })
+
+describe('sayaç (%C)', () => {
+  const src = readFileSync(resolve(__dirname, 'fixtures/TM221_sayac.smbp'), 'utf8')
+  const d = new DOMParser().parseFromString(src.replace(/^\uFEFF/, ''), 'application/xml')
+  const r0 = d.getElementsByTagName('RungEntity')[0]
+  it('ME Basic örneğindeki R/S/CU/CD + D basamağı birebir', () => {
+    const il = Array.from(r0.getElementsByTagName('InstructionLine')).map(e => e.textContent!)
+    const want = Array.from(r0.getElementsByTagName('LadderEntity')).map(e => sig(t(e, 'ElementType'), t(e, 'Row'), t(e, 'Column'), t(e, 'ChosenConnection'), t(e, 'Descriptor'))).sort()
+    const got = ilToLadder(il)!.map(c => sig(c.type, c.row, c.col, connText(c.conn), c.descriptor ?? '')).sort()
+    expect(got).toEqual(want)
+  })
+  it('sadece CU + birden çok pin çıkışı', () => {
+    const c = ilToLadder(['BLK   %C1', 'LD    %I0.0', 'CU', 'OUT_BLK', 'LD    D', 'ST    %Q0.0', 'LD    F', 'S     %M9', 'END_BLK'])!
+    expect(c.find(x => x.type === 'Counter')).toMatchObject({ row: 1, col: 3 })
+    expect(c.find(x => x.descriptor === '%I0.0')).toMatchObject({ row: 3, col: 0 })
+    expect(c.find(x => x.descriptor === '%Q0.0')).toMatchObject({ row: 2, col: 14 })
+    expect(c.find(x => x.descriptor === '%M9')).toMatchObject({ row: 3, col: 14, type: 'SetCoil' })
+  })
+  it('içe aktarma Counters ön ayarını okur, dışa aktarma aynısını yazar', async () => {
+    const { exportSmbp, importSmbp } = await import('../src/plc/smbp')
+    const imp = importSmbp(src)
+    expect(imp.plc.counters).toEqual([{ address: '%C0', preset: 10 }])
+    const plc = imp.plc as import('../src/model/types').PlcProject
+    for (const p of plc.pous) for (const r of p.rungs) r.native = undefined
+    const out = exportSmbp(plc, 'x')
+    const pick = (x: string) => x.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').match(/<Counters>[\s\S]*?<\/Counters>/)![0]
+    expect(pick(out.xml)).toBe(pick(src))
+  })
+})

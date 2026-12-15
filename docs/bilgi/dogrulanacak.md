@@ -26,4 +26,6 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 - [x] TimerTM Base adları: OneMilliSeconds, TenMilliSeconds, OneHundredMilliSeconds, OneSecond, OneMinute (yanlış ad = dosya açılmaz)
 - [x] TOF/TP: Base'den sonra `<Type>TOF</Type>` / `<Type>TP</Type>` kabul ediliyor
 - [ ] TimerTM'de Symbol/Comment yeri
-- [ ] Sayaç (%C) bloğu
+- [x] Sayaç (%C) bloğu: kullanıcı örneği birebir üretiliyor
+- [ ] Sayaç içeren tam örneğin ME Basic'te açılması
+- [ ] Blok çıkışında birden çok pin (LD D ... LD F ...) IL biçimi
