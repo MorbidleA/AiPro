@@ -56,7 +56,7 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - Özellik = int32 kimlik, int32 tür, değer. Türler: 1/3/6/7/0x0E/0x0F/0x10 = int32, 4 = metin (int32 karakter sayısı + UTF-16, sonlandırıcısız), 5 = double, 0x14 = int dizisi (sayı + int32'ler).
 - Görülen kimlikler: 0x01/0x02 veri tipi kodu (INT 8, Integer 7, DINT 0x0A, REAL 2; BOOL'da 0x01 yok, 0x02=8), 0x04 (tür 0x10) NameServer'daki ad numarası (0x43…), 0x08 başlangıç değeri, 0x2B cihaz adresi (`%M0`, `%MW0`, `%MW1`, `%MF2`, `%MD10`), 0x2F (0x0E, 0), 0x30 (0x0F, 1) yalnız DINT'te, 0x15–0x25 ve 0x37–0x3A REAL ölçek/limit double'ları (0..100), 0x4F [0x56, 7, 1] (tarama grubu?), 0x64 (tür 6) sıradaki nesne no (0x2F, 0x30…).
 - Liste yapısı: önce sistem değişkeni grupları (kayıt no 1…0x1B), gruplar arasında `DA DA`; kullanıcı değişkenleri son gruba eklenir. Listenin sonu: `DA 50 ED 1C DA 50 ED 1C` + int32 **sıradaki kayıt no** + hemen ardından yine `DA DA` (sonraki bölüm, sınıf 0x0FA9).
-- `FF FF FF FF <kayıt no> 01 00 00 00 A5 0F 00 00 EF EF EF EF` (akışın başlarında): son oluşturulan değişkenin kayıt no'su.
+- `FF FF FF FF <adet> 01 00 00 00 A5 0F 00 00 EF EF EF EF` (ofset ~2421): listedeki TOPLAM KAYIT SAYISI (sistem + kullanıcı). Güncellenmezse Vijeo "Unable to open the project" verir (doğrulandı: W1/W2).
 - Akışın 163–957 arası tip sözlüğüdür (karma sırası değişebilir, içerik aynı).
 - 0x64 = LangManagerData'daki metin kaydı no'su (değişken açıklaması).
 
@@ -71,3 +71,5 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - BOOL→%M, INT→%MW, DINT→%MD, REAL→%MF; UINT/WORD INT olarak, UDINT/DWORD DINT olarak yazılır. %I/%Q ve bit adresleri atlanır (CSV).
 - Boş şablona INT/REAL/DINT eklendiğinde kayıtlar, Vijeo'nun yazdığıyla kimlikler hariç bayt bayt aynı; metin kayıtları ve sıraları aynı.
 - OLE yeniden kurulurken dizin girdileri (ad, CLSID, ağaç, zaman) korunur; sadece başlangıç sektörü/boyut değişir.
+- Proje adı hiçbir akışta yok: Vijeo adı ZIP içindeki `<ad>.SwxCF` dosya adından alır (doğrulandı: W3).
+- NameServer son int32 = son kullanılan ad no. NameServer kova sırası MFC `HashKey<int>` (16807·no mod 2³¹−1) mod 37.

@@ -89,7 +89,7 @@ export async function readVdz(data: ArrayBuffer | Uint8Array): Promise<VdzInfo> 
   return { model, targetType, equipments, variablesHint }
 }
 
-export type VdzVarType = 'BOOL' | 'INT' | 'DINT' | 'REAL'
+export type VdzVarType = 'BOOL' | 'INT' | 'DINT' | 'REAL' | 'Integer'
 
 export interface VdzVariable {
   name: string
@@ -209,7 +209,7 @@ function varRecord(rid: number, v: VdzVariable, nameId: number, langId: number, 
   const props: [number, number, (w: W) => void][] = []
   const int = (id: number, t: number, val: number) => props.push([id, t, w => w.i32(val)])
   const dbl = (id: number, val: number) => props.push([id, 5, w => w.f64(val)])
-  const code = { BOOL: 1, INT: 8, DINT: 10, REAL: 2 }[v.type]
+  const code = { BOOL: 1, INT: 8, DINT: 10, REAL: 2, Integer: 7 }[v.type]
   if (v.type !== 'BOOL') int(0x01, 1, code)
   int(0x02, 1, v.type === 'BOOL' ? 8 : code)
   int(0x04, 0x10, nameId)
@@ -257,7 +257,7 @@ function readLink(rec: Uint8Array): number[] | null {
   return Array.from({ length: n }, (_, k) => i32(rec, o + 12 + k * 4))
 }
 
-const ADDR_RE: Record<VdzVarType, RegExp> = { BOOL: /^%M\d+$/, INT: /^%MW\d+$/, DINT: /^%MD\d+$/, REAL: /^%MF\d+$/ }
+const ADDR_RE: Record<VdzVarType, RegExp> = { BOOL: /^%M\d+$/, INT: /^%MW\d+$/, DINT: /^%MD\d+$/, REAL: /^%MF\d+$/, Integer: /^%MW\d+$/ }
 
 function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Uint8Array>, warnings: string[]): string[] {
   const P_NS = 'Services/NameServer', P_TAG = 'Services/TagDatabase'
@@ -272,7 +272,16 @@ function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Ui
     warnings.push('HMI: .vdz değişken tablosu çözülemedi; değişkenleri CSV ile içe aktarın')
     return []
   }
-  const recStart = (() => { for (let o = indexOf(tag, REC); o >= 0 && o < recEnd; o = indexOf(tag, REC, o + 1)) if (indexOf(tag.subarray(o + 8, o + 16), CLS_VAR) === 0) return o; return recEnd })()
+  // kayıt sayısı alanı: ilk değişken kaydının 8 bayt önü; liste sonuna kadarki kayıt adediyle tutarlı olmalı
+  // kayıt sayısı alanı: FFFFFFFF <adet> 01000000 A50F0000 EFEFEFEF (listenin ilk kaydı, no 1, işaretsiz)
+  const head = indexOf(tag, hex('01000000 a50f0000 efefefef'), 0)
+  let countAt = -1
+  for (let o = head; o >= 0 && o < recEnd; o = indexOf(tag, hex('01000000 a50f0000 efefefef'), o + 1)) if (i32(tag, o - 8) === -1) { countAt = o - 4; break }
+  const recCount = countAt >= 0 ? i32(tag, countAt) : -1
+  if (recCount < 1 || recCount >= i32(tag, recEnd + 8)) {
+    warnings.push('HMI: .vdz değişken sayısı alanı bulunamadı; değişkenleri CSV ile içe aktarın')
+    return []
+  }
   const link = varRecords(tag).map(r => readLink(r.rec)).filter(Boolean).pop() ?? [86, 7, 1]
   // metin kayıtları
   const langStarts: { key: number; at: number }[] = []
@@ -294,8 +303,8 @@ function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Ui
   }
   if (!ok.length) return []
 
-  // akış sonundaki sayaç her zaman "sıradaki" değil (gözlenen: son kullanılan); çakışmayı önle
-  let nameId = Math.max(i32(ns, ns.length - 4), scope.maxId + 1)
+  // akış sonundaki sayaç = son kullanılan ad no
+  let nameId = Math.max(i32(ns, ns.length - 4), scope.maxId) + 1
   let rid = i32(tag, recEnd + 8)
   let langId = i32(lang, 20)
   const nsAdd: Uint8Array[] = [], recs: Uint8Array[] = [], langAdd: { key: number; b: Uint8Array }[] = []
@@ -327,15 +336,14 @@ function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Ui
     ns = concat(pieces)
   }
   ns[scope.countAt] = (nc + ok.length) & 0xff; ns[scope.countAt + 1] = (nc + ok.length) >> 8
-  setI32(ns, ns.length - 4, nameId)
+  setI32(ns, ns.length - 4, nameId - 1)
   // TagDatabase
   tag = concat([tag.slice(0, recEnd), ...recs, tag.slice(recEnd)])
   const endAt = recEnd + recs.reduce((a, r) => a + r.length, 0)
   setI32(tag, endAt + 8, rid)
   setI32(tag, 4, tag.length - 9)
-  // "son oluşturulan değişken" göstergesi (varsa): FFFFFFFF <kayıt no> 01000000 A50F0000 EFEFEFEF
-  const proto = indexOf(tag, hex('01000000 a50f0000 efefefef'))
-  if (proto >= 8 && proto < recStart && i32(tag, proto - 8) === -1) setI32(tag, proto - 4, rid - 1)
+  // listenin başındaki toplam kayıt sayısı: <adet> <kayıt no 1> A50F0000 EFEFEFEF (ilk kayıtta DA50ED1C yok)
+  setI32(tag, countAt, recCount + ok.length)
   // LangManagerData: karma sırasına göre araya ekle
   const rank = (k: number) => langRank(k) * 1e6 + k
   const pieces: Uint8Array[] = []

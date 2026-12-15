@@ -81,6 +81,22 @@ describe('.vdz değişken yazma', () => {
     expect((await readVdz(r.data)).equipments[0].ip).toBe('1.2.3.4')
   })
 
+  it('aynı 4 değişken eklenince NameServer, LangManager ve kayıt listesi Vijeo ile aynı', async () => {
+    const r = await patchVdz(vdz, { ip: '192.168.35.101', port: 502, unitId: 255, variables: [
+      { name: 'INT01', type: 'INT', address: '%MW0' }, { name: 'Integer01', type: 'Integer', address: '%MW1' },
+      { name: 'REAL01', type: 'REAL', address: '%MF2' }, { name: 'DINT01', type: 'DINT', address: '%MD10' }] })
+    const mine = await load(r.data), user = await load(vdz5)
+    const nm = Buffer.from(mine.read('Services/NameServer')), nu = Buffer.from(user.read('Services/NameServer'))
+    expect(nm.subarray(0, -4).equals(nu.subarray(0, -4))).toBe(true)
+    expect(nm.readInt32LE(nm.length - 4)).toBe(0x47) // son kullanılan (Vijeo'da 0x48: silinmiş bir değişken)
+    const lm = Buffer.from(mine.read('Targets/Target 1/Component 1/LangManager/LangManagerData')), lu = Buffer.from(user.read('Targets/Target 1/Component 1/LangManager/LangManagerData'))
+    expect(lm.subarray(24).equals(lu.subarray(24))).toBe(true) // ofset 20: Vijeo'da silinmiş bir değişken yüzünden +1
+    const tm = Buffer.from(mine.read('Services/TagDatabase')), tu = Buffer.from(user.read('Services/TagDatabase'))
+    // tip sözlüğü (152–958) Vijeo'da farklı karma sırasında; kayıt listesi bölgesi aynı (sıradaki kayıt no hariç)
+    const s = 958, e = tu.indexOf(Buffer.from('da50ed1cda50ed1c22000000', 'hex'))
+    expect(tm.subarray(s, e).equals(tu.subarray(s, e))).toBe(true)
+  })
+
   it('kullanıcının elle eklediği değişkenler okunur', async () => {
     const { listVdzVariables } = await import('../src/hmi/vdz')
     expect(await listVdzVariables(vdz5)).toEqual([
@@ -140,6 +156,9 @@ describe('.vdz değişken yazma', () => {
     expect(nids).toHaveLength(28 + 3)
     const k = (id: number) => ((16807 * id) % 2147483647 % 37) * 1000 + id
     expect(nids.map(k)).toEqual([...nids.map(k)].sort((x, y) => x - y))
+    // kayıt sayısı (ilk kaydın önü, ofset 2421): 28 + 3
+    expect(dv(mine.read('Services/TagDatabase')).getInt32(2421, true)).toBe(28 + 3)
+    expect(dv(user.read('Services/TagDatabase')).getInt32(2421, true)).toBe(28 + 4)
     // TagDatabase başlık uzunluğu
     const t = mine.read('Services/TagDatabase')
     expect(dv(t).getInt32(4, true)).toBe(t.length - 9)
