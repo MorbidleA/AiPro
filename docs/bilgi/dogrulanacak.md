@@ -18,4 +18,5 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 ## ME Basic "not an EcoStruxure Machine Expert - Basic file, or corrupted" hatası
 `ornekler/Ornek_TM221CE40T.smbp` açılmadı. Sebebi ayırmak için `ornekler/teshis/` altındaki dosyaların her biri şablona tek bir değişiklik ekler:
 1 IP · 2 Modbus sunucu · 3 G/Ç sembolü · 4 %M sembolü · 5 basit IL basamağı · 6 Türkçe basamak adı · 7 karşılaştırma/işlem bloğu · 8 S/R · 9 POU adı.
-- [ ] Hangilerinin açıldığı
+- [x] 1. set: 9 dosyanın hepsi tek başına açıldı (2'de Modbus mapping yapılandırma hatası → düzeltildi). Kullanıcı ladder (LD) istiyor.
+- [ ] 2. set (`ornekler/teshis2/`): tam örnek hangi parçası yüzünden açılmıyor

@@ -2224,7 +2224,7 @@
             <UnitId xsi:nil="true" />
             <HoldingRegister>0</HoldingRegister>
             <InputRegister>0</InputRegister>
-            <ModbusServerEnabled>true</ModbusServerEnabled>
+            <ModbusServerEnabled>false</ModbusServerEnabled>
             <Devices />
             <DigitalInputsIoScanner />
             <DigitalOutputsIoScanner />
@@ -2242,7 +2242,7 @@
             <InputAssemblySize>0</InputAssemblySize>
             <InputAssemblyInstance>0</InputAssemblyInstance>
           </EthernetIpEntity>
-          <ProgrammingProtocolEnabled>false</ProgrammingProtocolEnabled>
+          <ProgrammingProtocolEnabled>true</ProgrammingProtocolEnabled>
           <EthernetIpAdapterEnabled>false</EthernetIpAdapterEnabled>
           <ModbusServerEnabled>true</ModbusServerEnabled>
           <AutoDiscoveryProtocolEnabled>false</AutoDiscoveryProtocolEnabled>

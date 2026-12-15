@@ -75,7 +75,9 @@ describe('gerçek .smbp şablonu', () => {
     // ethernet
     const eth = d.getElementsByTagName('EthernetConfiguration')[0]
     expect(eth.getElementsByTagName('IpAddress')[0].textContent).toBe('192.168.35.101')
-    expect(Array.from(eth.getElementsByTagName('ModbusServerEnabled')).map(e => e.textContent)).toEqual(['true', 'true'])
+    expect(Array.from(eth.getElementsByTagName('ModbusServerEnabled')).map(e => e.textContent)).toEqual(['false', 'true'])
+    expect(eth.getElementsByTagName('ProgrammingProtocolEnabled')[0].textContent).toBe('true')
+    expect(eth.getElementsByTagName('UnitId')[0].getAttribute('xsi:nil')).toBe('true')
     // basamaklar: ilki orijinal merdiven, ikincisi IL
     const rungs = d.getElementsByTagName('RungEntity')
     expect(rungs.length).toBe(2)

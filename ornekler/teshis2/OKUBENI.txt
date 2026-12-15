@@ -1,0 +1,9 @@
+Ikinci teshis seti. Hepsi bos TM221CE40T projeniz uzerine.
+
+A_tam_ornek          Duzeltilmis tam ornek (Ethernet: IP + programlama + Modbus sunucu guvenlik secenegi)
+B_sadece_semboller   Tam ornegin sadece sembolleri (G/C + %M + %MW), program bos proje gibi
+C_sadece_program     Tam ornegin sadece programi (9 IL basamak), sembol yok
+D_program_rung0_ile  C + sizin rung0 en basta
+E1..E9               rung0 + tam ornekteki basamaklardan sadece biri
+
+Hangilerinin "not an EcoStruxure Machine Expert - Basic file" hatasi verdigini yazmaniz yeterli.

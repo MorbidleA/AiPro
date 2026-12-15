@@ -215,9 +215,11 @@ function patchTemplate(plc: PlcProject): SmbpExport {
     setChild(doc, eth, 'GatewayAddress', plc.ethernet.gateway)
     if (kid(eth, 'IpAllocationMode')) setChild(doc, eth, 'IpAllocationMode', 'FixedAddress')
     const en = plc.ethernet.modbusServer ? 'true' : 'false'
+    // Güvenlik parametreleri (ETH1 sayfası): programlama protokolü + Modbus sunucu. HMI/SCADA %M/%MW'ye
+    // doğrudan eriştiği için ModbusTcpSlave altındaki "Modbus mapping" (%IWM/%QWM) açılmaz; açılırsa
+    // ME Basic UnitId/HoldingRegister/InputRegister (1..247 / 1..20) ve NetworkObject listeleri ister.
     if (kid(eth, 'ModbusServerEnabled')) setChild(doc, eth, 'ModbusServerEnabled', en)
-    const slave = kid(eth, 'ModbusTcpSlave')
-    if (slave && kid(slave, 'ModbusServerEnabled')) setChild(doc, slave, 'ModbusServerEnabled', en)
+    if (kid(eth, 'ProgrammingProtocolEnabled')) setChild(doc, eth, 'ProgrammingProtocolEnabled', 'true')
   } else if (findController(plc.controller)?.ethernet) warnings.push('Şablonda EthernetConfiguration yok; IP ayarlarını ME Basic\'te yapın.')
 
   // --- Semboller ---

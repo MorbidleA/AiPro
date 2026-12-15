@@ -18,7 +18,9 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - `MemoryBitsMemoryAllocation` / `MemoryWordsMemoryAllocation`: `Manual` + `ForcedCount` (512 / 2000). Daha yüksek adres kullanılırsa artırılır.
 - G/Ç öğelerinde (ör. `DiscretInput`: Address, Index, DIFiltering, DILatch) sembol yoksa Symbol/Comment hiç yazılmaz; eklenirken Index'ten hemen sonra konur.
 - `ModuleExtensionObject/Index` 0 tabanlı; modül referansı `/G` sonekli (TM3DI16/G). Adresleme slot 1'den: %I1.x, %Q2.x, %IW3.x.
-- `Cpu/EthernetConfiguration`: IpAddress, SubnetMask, GatewayAddress, IpAllocationMode (FixedAddress), `ModbusTcpSlave/ModbusServerEnabled` ve doğrudan altta ikinci bir `ModbusServerEnabled`.
+- `Cpu/EthernetConfiguration`: IpAddress, SubnetMask, GatewayAddress, IpAllocationMode (FixedAddress).
+  - Doğrudan altta `ProgrammingProtocolEnabled`, `EthernetIpAdapterEnabled`, `ModbusServerEnabled`, `AutoDiscoveryProtocolEnabled` = ETH1 sayfasındaki **Security Parameters** kutuları. HMI/SCADA için `ModbusServerEnabled` (ve programlama için `ProgrammingProtocolEnabled`) true olmalı.
+  - `ModbusTcpSlave/ModbusServerEnabled` = Modbus TCP sayfasındaki **Modbus mapping Enabled** (%IWM/%QWM I/O scanner eşlemesi). Açılırsa `UnitId` (1..247), `HoldingRegister`/`InputRegister` (1..20) ve `InputRegisters`/`HoldingRegisters` altında `NetworkObject` (%QWM0, %IWM0…) gerekir; yoksa ME Basic yapılandırma hatası verir. HMI'nin %M/%MW okuması için gerekmez, Studio açmaz.
 
 ## PLCopen XML (Machine Expert)
 `http://www.plcopen.org/xml/tc6_0200`. POU'lar `types/pous/pou`, ST gövdesi `body/ST/xhtml`. GVL 3S uzantısı:
