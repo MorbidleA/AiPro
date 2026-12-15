@@ -1,0 +1,208 @@
+{
+  "format": "aipro-scada",
+  "version": 1,
+  "title": "Web SCADA",
+  "httpPort": 8080,
+  "pollMs": 500,
+  "simulate": true,
+  "width": 1024,
+  "height": 640,
+  "devices": [
+    {
+      "id": "plc1",
+      "host": "192.168.1.10",
+      "port": 502,
+      "unitId": 255,
+      "wordOrder": "LowFirst",
+      "family": "TM221"
+    }
+  ],
+  "tags": [
+    {
+      "name": "HMI_START",
+      "device": "plc1",
+      "area": "coil",
+      "address": 0,
+      "bit": null,
+      "type": "BOOL",
+      "access": "RW",
+      "comment": "HMI/SCADA start",
+      "plcAddress": "%M0"
+    },
+    {
+      "name": "HMI_STOP",
+      "device": "plc1",
+      "area": "coil",
+      "address": 1,
+      "bit": null,
+      "type": "BOOL",
+      "access": "RW",
+      "comment": "HMI/SCADA stop",
+      "plcAddress": "%M1"
+    },
+    {
+      "name": "MOTOR1_RUN",
+      "device": "plc1",
+      "area": "coil",
+      "address": 2,
+      "bit": null,
+      "type": "BOOL",
+      "access": "R",
+      "comment": "Motor çalışıyor",
+      "plcAddress": "%M2"
+    },
+    {
+      "name": "SEVIYE",
+      "device": "plc1",
+      "area": "hr",
+      "address": 100,
+      "bit": null,
+      "type": "INT",
+      "access": "R",
+      "comment": "Tank seviyesi %",
+      "plcAddress": "%MW100"
+    },
+    {
+      "name": "SET_SEVIYE",
+      "device": "plc1",
+      "area": "hr",
+      "address": 101,
+      "bit": null,
+      "type": "INT",
+      "access": "RW",
+      "comment": "Seviye ayar değeri",
+      "plcAddress": "%MW101"
+    }
+  ],
+  "pages": [
+    {
+      "id": "s_mxoihmdxlhzr8",
+      "name": "Ana Ekran",
+      "number": 1,
+      "bg": "#eef1f5",
+      "widgets": [
+        {
+          "type": "label",
+          "w": 360,
+          "h": 40,
+          "text": "MOTOR 1 KONTROL",
+          "props": {
+            "color": "#1f2933",
+            "fontSize": 26,
+            "align": "left"
+          },
+          "id": "w_mxoihmdxeri4b",
+          "x": 20,
+          "y": 12
+        },
+        {
+          "type": "motor",
+          "w": 90,
+          "h": 90,
+          "props": {
+            "onColor": "#2ecc40",
+            "offColor": "#9aa5b1"
+          },
+          "id": "w_mxoihmdxflb2r",
+          "x": 40,
+          "y": 90,
+          "tag": "MOTOR1_RUN"
+        },
+        {
+          "type": "button",
+          "w": 140,
+          "h": 56,
+          "text": "START",
+          "props": {
+            "mode": "set",
+            "bg": "#1f9d55",
+            "color": "#ffffff",
+            "fontSize": 18
+          },
+          "id": "w_mxoihmdxg1drl",
+          "x": 170,
+          "y": 90,
+          "tag": "HMI_START"
+        },
+        {
+          "type": "button",
+          "w": 140,
+          "h": 56,
+          "text": "STOP",
+          "props": {
+            "mode": "set",
+            "bg": "#d64545",
+            "color": "#ffffff",
+            "fontSize": 18
+          },
+          "id": "w_mxoihmdxh7q5g",
+          "x": 170,
+          "y": 160,
+          "tag": "HMI_STOP"
+        },
+        {
+          "type": "tank",
+          "w": 120,
+          "h": 180,
+          "props": {
+            "min": 0,
+            "max": 100,
+            "color": "#3fa7f5",
+            "decimals": 0,
+            "unit": "%"
+          },
+          "id": "w_mxoihmdxi3sid",
+          "x": 400,
+          "y": 80,
+          "tag": "SEVIYE"
+        },
+        {
+          "type": "label",
+          "w": 160,
+          "h": 32,
+          "text": "Seviye ayar:",
+          "props": {
+            "color": "#1f2933",
+            "fontSize": 18,
+            "align": "left"
+          },
+          "id": "w_mxoihmdxjrmve",
+          "x": 540,
+          "y": 90
+        },
+        {
+          "type": "input",
+          "w": 140,
+          "h": 44,
+          "props": {
+            "decimals": 0,
+            "unit": "%",
+            "min": 0,
+            "max": 100,
+            "fontSize": 22,
+            "bg": "#ffffff",
+            "color": "#1f2933"
+          },
+          "id": "w_mxoihmdxkhoyx",
+          "x": 540,
+          "y": 130,
+          "tag": "SET_SEVIYE"
+        },
+        {
+          "type": "trend",
+          "w": 420,
+          "h": 220,
+          "props": {
+            "min": 0,
+            "max": 100,
+            "color": "#2d6cdf"
+          },
+          "id": "w_mxoihmdxm9p2p",
+          "x": 40,
+          "y": 300,
+          "tag": "SEVIYE"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 14px 'Segoe UI', Arial, sans-serif; background: #1b2733; }
+#bar { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; background: #1b2733; color: #fff; border-bottom: 1px solid #33475b; }
+#bar .sp { flex: 1; }
+#pages button, #bar > button { background: rgba(255,255,255,.08); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
+#pages button.on { background: #2d6cdf; border-color: #2d6cdf; }
+#bar > button#save { background: #1f9d55; }
+.st { font-size: 12px; padding: 2px 10px; border-radius: 10px; background: #52606d; }
+.st.ok { background: #1f9d55; } .st.err { background: #d64545; } .st.sim { background: #c27c0e; }
+.fit { font-size: 12px; color: #9fb3c8; }
+#wrap { position: absolute; top: 46px; left: 0; right: 0; bottom: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 10px; }
+#stage { position: relative; transform-origin: 0 0; box-shadow: 0 6px 30px rgba(0,0,0,.5); flex: none; }
+.w { position: absolute; }
+.w.act { cursor: pointer; }
+.w.ro { cursor: default; }
+.editing .w { cursor: move; outline: 1px dashed rgba(255,159,28,.8); }
+.editing .w.sel { outline: 2px solid #ff9f1c; }
+.w .rs { display: none; position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; background: #ff9f1c; border: 2px solid #fff; cursor: nwse-resize; }
+.editing .w.sel .rs { display: block; }
+.stale { opacity: .55; filter: grayscale(.6); }
+dialog { border: none; border-radius: 10px; padding: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+dialog input { font-size: 22px; width: 200px; padding: 6px; }
+dialog .b { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+dialog button { padding: 6px 14px; font: inherit; }

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web SCADA</title>
+</head>
+<body>
+  <header id="bar">
+    <b id="title">Web SCADA</b>
+    <nav id="pages"></nav>
+    <span class="sp"></span>
+    <span id="status" class="st">bağlanıyor…</span>
+    <label class="fit"><input type="checkbox" id="fit" checked /> Sığdır</label>
+    <button id="edit">Düzenle</button>
+    <button id="save" hidden>Kaydet</button>
+    <button id="cancel" hidden>Vazgeç</button>
+  </header>
+  <main id="wrap"><div id="stage"></div></main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
