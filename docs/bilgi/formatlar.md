@@ -73,3 +73,12 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - OLE yeniden kurulurken dizin girdileri (ad, CLSID, ağaç, zaman) korunur; sadece başlangıç sektörü/boyut değişir.
 - Proje adı hiçbir akışta yok: Vijeo adı ZIP içindeki `<ad>.SwxCF` dosya adından alır (doğrulandı: W3).
 - NameServer son int32 = son kullanılan ad no. NameServer kova sırası MFC `HashKey<int>` (16807·no mod 2³¹−1) mod 37.
+
+### Ekran nesneleri (Panel/GraphicalObject) — önceki çalışma (FirstAiProject/vdzlib) + bu depo
+- Akış: `u8 02` + nesneler + `u32 0` + kuyruk. Nesne: `u32 len` + 16 B başlık + gövde: GUID(16) `03` u32 idx, int16 sol,üst,sağ,alt (sağ = sol+gen−1), Z ad …
+- Tipler (GUID öneki): Switch d5ce7c34 (buton da bu), NumericDisplay e2a5d55f (giriş dahil), Text ccb0d4cf, Rectangle 914ae63b, Lamp f0d93463, Ellipse 0910a422, Image 733b9cc2, Group 3878213e, BarGraph 6cae3112.
+- Değişken bağlantısı metinlerde: `{T,2:1.<kayıt no>,<Ad>}`, `(TagDB.<Ad>.getIntValue(0))`, `<Ad>\n`, `TagDB.<Ad>\n`. Metin değişince nesne uzunluğu (ve varsa `5f8f1e52…` alt blokları) yeniden hesaplanır.
+- Metin içeriği nesnede değil: u32 metin no → LangManagerData (0x14 sıradaki no, 0x87 sayı; kayıt: no, 2, bayt uzunluğu, metin, u8 biçim + yazı tipi bloğu).
+- WindowObject ofset 98: panelin en büyük nesne no'su.
+- Şablon HMIET6400_bos.vdz'nin Panel1'inde Text01 ("deneme", metin 0x2e) var.
+- Stiller (Switch_0001/Square01, Lamp_0002/Round01, Display_0002/DD00001) `NativePartStorage/NativePartStream`'de.

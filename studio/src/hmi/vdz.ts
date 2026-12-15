@@ -5,6 +5,7 @@
 //   = int32 sürüm, int32 bayt uzunluğu, UTF-16 metin "[4]T:0:<IP>:<port>:<unitId>:...\0", kalan baytlar
 import JSZip from 'jszip'
 import { OleFile } from './olepatch'
+import { addObjects, objectRef, OBJ_TYPES, walkObjects, type ObjSpec } from './vdzobj'
 
 export interface VdzEquipment {
   path: string
@@ -104,6 +105,8 @@ export interface VdzPatch {
   unitId: number
   /** Eklenecek dış (External) değişkenler; şablondaki ilk Modbus ekipmanına bağlanır */
   variables?: VdzVariable[]
+  /** Panel1'e eklenecek ekran nesneleri (şablondaki örnek nesnelerden kopyalanır) */
+  objects?: VdzObject[]
   /** Vijeo'da görünen proje adı = ZIP içindeki <ad>.SwxCF dosya adı */
   projectName?: string
 }
@@ -121,6 +124,7 @@ export interface VdzPatchResult {
   data: Uint8Array
   changed: number
   added: string[]
+  objects: string[]
   warnings: string[]
 }
 
@@ -263,7 +267,8 @@ function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Ui
   const P_NS = 'Services/NameServer', P_TAG = 'Services/TagDatabase'
   const P_LANG = [...ole.streams.keys()].find(p => /\/LangManager\/LangManagerData$/.test(p))
   if (!ole.streams.has(P_NS) || !ole.streams.has(P_TAG) || !P_LANG) { warnings.push('HMI: .vdz içinde değişken tabloları bulunamadı'); return [] }
-  let ns = ole.read(P_NS), tag = ole.read(P_TAG), lang = ole.read(P_LANG)
+  const get = (p: string) => updates.get(p) ?? ole.read(p)
+  let ns = get(P_NS), tag = get(P_TAG), lang = get(P_LANG)
 
   const scope = nameScope(ns)
   // Kayıt listesi: [sistem değişkeni grupları] ... son grup sonunda "DA DA <sıradaki kayıt no> DA DA" (ardından sonraki bölüm)
@@ -382,8 +387,9 @@ export async function patchVdz(data: ArrayBuffer | Uint8Array, patch: VdzPatch):
     changed++
   }
   const added = patch.variables?.length ? addVariables(ole, patch.variables, updates, warnings) : []
+  const objects = patch.objects?.length ? addScreenObjects(ole, patch.objects, updates, warnings) : []
   let swx: Uint8Array
-  if (added.length) swx = ole.rebuild(updates)
+  if (added.length || objects.length) swx = ole.rebuild(updates)
   else {
     for (const [p, b] of updates) ole.write(p, b)
     swx = ole.b
@@ -395,21 +401,76 @@ export async function patchVdz(data: ArrayBuffer | Uint8Array, patch: VdzPatch):
     nz.file(outName, n === name ? swx : await f.async('uint8array'), { date: f.date, dir: f.dir, binary: true })
   }
   const zdata = await nz.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
-  return { data: zdata, changed, added, warnings }
+  return { data: zdata, changed, added, objects, warnings }
 }
 
-/** .vdz'deki dış değişkenleri listeler (ad, adres) */
-export async function listVdzVariables(data: ArrayBuffer | Uint8Array): Promise<{ name: string; address: string }[]> {
-  const { ole } = await openVdz(data)
-  const ns = ole.read('Services/NameServer'), tag = ole.read('Services/TagDatabase')
+function varTable(ns: Uint8Array, tag: Uint8Array) {
   const ids = new Map<number, string>()
   const sc = nameScope(ns)
   if (sc) {
     let o = sc.countAt + 2
     for (const n of sc.names) { ids.set(i32(ns, o), n); o += 8 + i32(ns, o + 4) }
   }
-  const out = varRecords(tag).map(r => ({ name: ids.get(r.nameId) ?? '?', address: r.address }))
+  return varRecords(tag).map(r => ({ name: ids.get(r.nameId) ?? '?', address: r.address, key: r.rid }))
+}
+
+/** .vdz'deki dış değişkenleri listeler (ad, adres) */
+export async function listVdzVariables(data: ArrayBuffer | Uint8Array): Promise<{ name: string; address: string }[]> {
+  const { ole } = await openVdz(data)
+  return varTable(ole.read('Services/NameServer'), ole.read('Services/TagDatabase')).map(({ name, address }) => ({ name, address }))
+}
+
+/** .vdz'deki ekran nesneleri (panel, ad, tip, konum, bağlı değişken) */
+export async function listVdzObjects(data: ArrayBuffer | Uint8Array) {
+  const { ole } = await openVdz(data)
+  const out: { panel: string; name: string; type: string; rect: [number, number, number, number]; bind: string | null }[] = []
+  for (const p of ole.streams.keys()) {
+    const m = p.match(/BasePanelsList\/(Panel\d+)\/GraphicalObject$/)
+    if (!m) continue
+    const g = ole.read(p)
+    for (const o of walkObjects(g).objs) out.push({ panel: m[1], name: o.name, type: OBJ_TYPES[o.guid.slice(0, 8)] ?? o.guid.slice(0, 8), rect: o.rect, bind: objectRef(g.subarray(o.off, o.off + o.size))?.path ?? null })
+  }
   return out
+}
+
+/** Ekrana eklenecek nesne: şablondaki örnek nesneden kopyalanır */
+export interface VdzObject {
+  proto: string
+  name?: string
+  x: number
+  y: number
+  w: number
+  h: number
+  /** bağlanacak değişken adı (şablonda var olan ya da bu dışa aktarmada eklenen) */
+  variable?: string
+  text?: string
+}
+
+function addScreenObjects(ole: OleFile, objects: VdzObject[], updates: Map<string, Uint8Array>, warnings: string[]): string[] {
+  const get = (p: string) => updates.get(p) ?? ole.read(p)
+  const panels = [...ole.streams.keys()].filter(p => /BasePanelsList\/Panel\d+\/GraphicalObject$/.test(p)).sort()
+  const P_LANG = [...ole.streams.keys()].find(p => /\/LangManager\/LangManagerData$/.test(p))
+  if (!panels.length || !P_LANG) { warnings.push('HMI: .vdz içinde ekran bulunamadı'); return [] }
+  const topGuids = new Set<string>(), protos = new Map<string, Uint8Array>()
+  for (const p of panels) {
+    const g = ole.read(p)
+    for (const o of walkObjects(g).objs) {
+      topGuids.add(o.guid)
+      if (!protos.has(o.name)) protos.set(o.name, g.slice(o.off, o.off + o.size))
+    }
+  }
+  const vars = new Map(varTable(get('Services/NameServer'), get('Services/TagDatabase')).map(v => [v.name.toLowerCase(), v]))
+  const specs: ObjSpec[] = []
+  for (const o of objects) {
+    const v = o.variable ? vars.get(o.variable.toLowerCase()) : undefined
+    if (o.variable && !v) { warnings.push(`HMI: nesne değişkeni "${o.variable}" .vdz'de yok, nesne bağsız eklendi`) }
+    specs.push({ proto: o.proto, name: o.name, x: o.x, y: o.y, w: o.w, h: o.h, text: o.text, bind: v ? { name: v.name, key: v.key } : undefined })
+  }
+  const P_G = panels[0], P_WO = P_G.replace(/GraphicalObject$/, 'WindowObject')
+  const r = addObjects({ g: get(P_G), wo: get(P_WO), lang: get(P_LANG), topGuids, protos }, specs)
+  warnings.push(...r.warnings)
+  if (r.added.length) { updates.set(P_G, r.g); updates.set(P_WO, r.wo); updates.set(P_LANG, r.lang) }
+  return r.added
 }
 
 export const toBase64 = (b: Uint8Array) => {

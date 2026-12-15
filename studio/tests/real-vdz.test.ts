@@ -164,3 +164,35 @@ describe('.vdz değişken yazma', () => {
     expect(dv(t).getInt32(4, true)).toBe(t.length - 9)
   })
 })
+
+describe('.vdz ekran nesneleri', () => {
+  const load = async (b: Uint8Array | Buffer) => new OleFile(await (await JSZip.loadAsync(b)).file(/\.SwxCF$/)[0].async('uint8array'))
+  it('şablondaki Text01 kopyalanır: yeni ad, konum, metin kaydı, en büyük nesne no', async () => {
+    const { listVdzObjects } = await import('../src/hmi/vdz')
+    const { parseLang, walkObjects } = await import('../src/hmi/vdzobj')
+    expect(await listVdzObjects(vdz)).toEqual([{ panel: 'Panel0', name: 'Text01', type: 'Text', rect: [40, 80, 319, 179], bind: null }])
+    const r = await patchVdz(vdz, { ip: '192.168.35.101', port: 502, unitId: 255, objects: [
+      { proto: 'Text01', x: 40, y: 220, w: 300, h: 60, text: 'AiPro metin 1' },
+      { proto: 'Text01', name: 'Baslik', x: 400, y: 220, w: 200, h: 40, text: 'Uzun bir başlık metni denemesi' }] })
+    expect(r.objects).toEqual(['Text02', 'Baslik'])
+    expect(r.warnings).toEqual([])
+    const objs = await listVdzObjects(r.data)
+    expect(objs.map(o => [o.name, o.rect])).toEqual([['Text01', [40, 80, 319, 179]], ['Text02', [40, 220, 339, 279]], ['Baslik', [400, 220, 599, 259]]])
+    const o = await load(r.data), orig = await load(vdz)
+    const P = 'Targets/Target 1/Component 1/'
+    const lang = o.read(P + 'LangManager/LangManagerData'), lo = orig.read(P + 'LangManager/LangManagerData')
+    const pl = parseLang(lang), po = parseLang(lo)
+    expect(pl.count).toBe(po.count + 2)
+    expect(pl.entries.slice(-2).map(e => [e.id, e.text])).toEqual([[0x30, 'AiPro metin 1'], [0x31, 'Uzun bir başlık metni denemesi']])
+    expect(new DataView(lang.buffer, lang.byteOffset).getInt32(0x14, true)).toBe(0x32)
+    expect(Buffer.from(lang.subarray(pl.end)).equals(Buffer.from(lo.subarray(po.end)))).toBe(true)
+    const g = o.read(P + 'WindowList/BasePanelsList/Panel0/GraphicalObject')
+    const w = walkObjects(g)
+    expect(w.objs.map(x => x.idx)).toEqual([1, 2, 3])
+    expect(Buffer.from(g.subarray(w.end)).equals(Buffer.from(orig.read(P + 'WindowList/BasePanelsList/Panel0/GraphicalObject').subarray(-(g.length - w.end))))).toBe(true)
+    expect(o.read(P + 'WindowList/BasePanelsList/Panel0/WindowObject')[98]).toBe(3)
+    // yeni nesneler, metin numarası dışında örnekle aynı baytlar (ad/konum/no hariç)
+    const changed = [...orig.streams.keys()].filter(p => !Buffer.from(orig.read(p)).equals(Buffer.from(o.read(p)))).sort()
+    expect(changed).toEqual([P + 'LangManager/LangManagerData', P + 'WindowList/BasePanelsList/Panel0/GraphicalObject', P + 'WindowList/BasePanelsList/Panel0/WindowObject'].sort())
+  })
+})
