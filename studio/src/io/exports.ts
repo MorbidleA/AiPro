@@ -7,6 +7,7 @@ import { exportPlcOpen, gvlText, pouStText } from '../plc/plcopen'
 import { exportSmbp, symbolCsv } from '../plc/smbp'
 import { rungToSvg } from '../plc/il'
 import { renderWidget, sampleValue } from '../shared/widgets'
+import { fromBase64, patchVdz } from '../hmi/vdz'
 
 const safe = (s: string) => s.replace(/[^\w\-. ğüşıöçĞÜŞİÖÇ]/g, '_').trim() || 'proje'
 const csvCell = (c: unknown) => { const s = String(c ?? ''); return /[;,"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
@@ -29,8 +30,9 @@ export function hmiAddress(t: Tag, plc: PlcProject): string {
 const VD_TYPE: Record<string, string> = { BOOL: 'BOOL', INT: 'INT', UINT: 'UINT', WORD: 'UINT', DINT: 'DINT', UDINT: 'UDINT', DWORD: 'UDINT', REAL: 'REAL' }
 
 export function hmiVariablesCsv(p: Project): string {
-  const rows: unknown[][] = [['Name', 'DataType', 'DataSource', 'ScanGroup', 'DeviceAddress', 'Description', 'Access']]
-  for (const t of p.plc.tags.filter(t => t.hmi && t.address)) rows.push([t.name, VD_TYPE[t.dataType], 'External', 'ModbusEquipment01', hmiAddress(t, p.plc), t.comment, t.access === 'R' ? 'ReadOnly' : 'ReadWrite'])
+  // Vijeo Designer Basic Değişken Düzenleyici sütunları (gerçek projeden)
+  const rows: unknown[][] = [['Name', 'Data Type', 'Data Source', 'Scan Group', 'Device Address', 'Alarm Group', 'Logging Group', 'Alias Name']]
+  for (const t of p.plc.tags.filter(t => t.hmi && t.address)) rows.push([t.name, VD_TYPE[t.dataType], 'External', 'ModbusEquipment01', hmiAddress(t, p.plc), 'Disabled', 'None', ''])
   return csv(rows, ',')
 }
 
@@ -111,10 +113,18 @@ export async function buildZip(p: Project, sel: ExportSel): Promise<{ blob: Blob
     const m = findHmi(p.hmi.model)
     const W = m?.width ?? 800, H = m?.height ?? 480
     f.file('Degiskenler_VijeoDesigner.csv', hmiVariablesCsv(p))
+    if (p.hmi.vdzTemplate) {
+      try {
+        const r = await patchVdz(fromBase64(p.hmi.vdzTemplate), { ip: p.plc.ethernet.ip, port: 502, unitId: p.plc.ethernet.modbusUnitId })
+        f.file(`${safe(p.name)}.vdz`, r.data)
+        if (!r.changed) warnings.push('HMI: şablon .vdz içinde Modbus TCP ekipmanı bulunamadı, IP yamalanmadı')
+      } catch (e) { warnings.push(`HMI: .vdz yamalanamadı: ${(e as Error).message}`) }
+    }
+    if (p.plc.family === 'TM241') f.file('TM241_MachineExpert_haberlesme.txt', `TM241 + ${p.hmi.family === 'VDB' ? 'Vijeo Designer Basic' : 'Vijeo Designer'}\n\nCSV'deki adresler Modbus TCP içindir (%MW / %MX tablosu). Vijeo Designer ile Machine Expert native haberleşme (SoMachine Network / sembolik) tercih edilirse:\n1) Machine Expert: Application > Symbol Configuration'da şu değişkenleri yayınlayın: ${p.plc.tags.filter(t => t.hmi).map(t => t.name).join(', ')}\n2) Vijeo Designer: IO Manager > SoMachine Network sürücüsü, ekipman IP ${p.plc.ethernet.ip}.\n3) Değişkenleri "Symbol" kaynağından (Application.GVL.<ad>) bağlayın.\n(Doğrulanacak: VD sürüm/ekipman adları kurulumunuza göre değişebilir.)\n`)
     f.file('Ekranlar.json', JSON.stringify({ model: p.hmi.model, family: p.hmi.family, width: W, height: H, screens: p.hmi.screens }, null, 2))
     p.hmi.screens.forEach(s => f.file(`Ekran_${s.number}_${safe(s.name)}.svg`, screenSvg(s, W, H)))
     f.file('Ekran_tasarimi.html', printHtml(p, { plc: false, hmi: true, scada: false }))
-    f.file('OKUBENI.txt', `${p.hmi.family === 'VDB' ? 'Vijeo Designer Basic' : 'Vijeo Designer'} - ${p.hmi.model} (${W}x${H})\n\n1) Yeni proje, hedef ${p.hmi.model}. Ekipman: Modbus TCP/IP, IP ${p.plc.ethernet.ip}, Unit ID ${p.plc.ethernet.modbusUnitId}.\n2) Değişkenler > İçe Aktar > Degiskenler_VijeoDesigner.csv\n3) Ekranları Ekran_tasarimi.html'deki koordinat tablosuna göre yerleştirin (SVG'ler birebir ölçektedir).\n\nNot: Vijeo proje dosyası (.vdz/.vdb) kapalı formattır. Kendi boş projenizden bir örnek gönderirseniz ekranları doğrudan üretmeye geçilebilir.\n`)
+    f.file('OKUBENI.txt', `${p.hmi.family === 'VDB' ? 'Vijeo Designer Basic' : 'Vijeo Designer'} - ${p.hmi.model} (${W}x${H})\n\n1) Yeni proje, hedef ${p.hmi.model}. Ekipman: Modbus TCP/IP, IP ${p.plc.ethernet.ip}, Unit ID ${p.plc.ethernet.modbusUnitId}.\n2) Değişkenler > İçe Aktar > Degiskenler_VijeoDesigner.csv\n3) Ekranları Ekran_tasarimi.html'deki koordinat tablosuna göre yerleştirin (SVG'ler birebir ölçektedir).\n\n${p.hmi.vdzTemplate ? `${safe(p.name)}.vdz: sizin şablonunuz, ekipman IP'si ${p.plc.ethernet.ip}:502 Unit ${p.plc.ethernet.modbusUnitId} olarak güncellendi. Açıp değişken CSV'sini içe aktarın.` : 'Not: HMI sekmesinden boş .vdz şablonunuzu yüklerseniz ekipman IP\'si yamalanmış .vdz de üretilir.'}\n`)
   }
   if (sel.scada) {
     const f = root.folder('WebSCADA')!

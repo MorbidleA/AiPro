@@ -76,10 +76,8 @@ const m = (ref: string, kind: ModuleKind, di: number, dq: number, ai: number, aq
 /** TM3 genişleme modülleri - hem M221 hem M241 ile kullanılır */
 export const MODULES: ModuleDef[] = [
   m('TM3DI8', 'DI', 8, 0, 0, 0, '8 DI 24VDC, vidalı klemens'),
-  m('TM3DI8G', 'DI', 8, 0, 0, 0, '8 DI 24VDC, yaylı klemens'),
   m('TM3DI8A', 'DI', 8, 0, 0, 0, '8 DI 120VAC'),
   m('TM3DI16', 'DI', 16, 0, 0, 0, '16 DI 24VDC, vidalı klemens'),
-  m('TM3DI16G', 'DI', 16, 0, 0, 0, '16 DI 24VDC, yaylı klemens'),
   m('TM3DI16K', 'DI', 16, 0, 0, 0, '16 DI 24VDC, HE10 konnektör'),
   m('TM3DI32K', 'DI', 32, 0, 0, 0, '32 DI 24VDC, HE10 konnektör'),
   m('TM3DQ8R', 'DQ', 0, 8, 0, 0, '8 DQ röle 2A'),
@@ -123,6 +121,9 @@ export const HMI_MODELS: HmiModelDef[] = [
   { ref: 'HMIGXO3501', family: 'VDB', size: '7"', width: 800, height: 480, ethernet: false },
   { ref: 'HMIGXO3502', family: 'VDB', size: '7"', width: 800, height: 480, ethernet: true },
   { ref: 'HMIGXO5502', family: 'VDB', size: '10.1"', width: 1024, height: 600, ethernet: true },
+  { ref: 'HMIET6400', family: 'VDB', size: '7"', width: 800, height: 480, ethernet: true },
+  { ref: 'HMIET6500', family: 'VDB', size: '10"', width: 1024, height: 600, ethernet: true },
+  { ref: 'HMIET6600', family: 'VDB', size: '12"', width: 1280, height: 800, ethernet: true },
   // Vijeo Designer
   { ref: 'HMISTU655', family: 'VD', size: '3.5"', width: 320, height: 240, ethernet: true },
   { ref: 'HMISTU855', family: 'VD', size: '5.7"', width: 320, height: 240, ethernet: true },
@@ -138,5 +139,7 @@ export const HMI_MODELS: HmiModelDef[] = [
 ]
 
 export const findController = (ref: string) => CONTROLLERS.find(x => x.ref === ref)
-export const findModule = (ref: string) => MODULES.find(x => x.ref === ref || x.ref === ref.replace(/\/G$/, 'G'))
+/** "/G" son eki yaylı klemens versiyonudur (ör. TM3DI16/G); G/Ç yapısı vidalı ile aynıdır */
+export const baseModuleRef = (ref: string) => ref.trim().toUpperCase().replace(/\/G$/, '')
+export const findModule = (ref: string) => MODULES.find(x => x.ref === baseModuleRef(ref))
 export const findHmi = (ref: string) => HMI_MODELS.find(x => x.ref === ref)

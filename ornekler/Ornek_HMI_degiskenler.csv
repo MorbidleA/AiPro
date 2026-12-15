@@ -1,0 +1,9 @@
+﻿Name,Data Type,Data Source,Scan Group,Device Address,Alarm Group,Logging Group,Alias Name
+HMI_START,BOOL,External,ModbusEquipment01,%M0,Disabled,None,
+HMI_STOP,BOOL,External,ModbusEquipment01,%M1,Disabled,None,
+MOTOR1_RUN,BOOL,External,ModbusEquipment01,%M2,Disabled,None,
+ALARM_SEVIYE,BOOL,External,ModbusEquipment01,%M3,Disabled,None,
+ALARM_RESET,BOOL,External,ModbusEquipment01,%M4,Disabled,None,
+SEVIYE,INT,External,ModbusEquipment01,%MW100,Disabled,None,
+SET_SEVIYE,INT,External,ModbusEquipment01,%MW101,Disabled,None,
+MOTOR_SAYAC,INT,External,ModbusEquipment01,%MW102,Disabled,None,

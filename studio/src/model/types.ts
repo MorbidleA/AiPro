@@ -34,6 +34,8 @@ export interface Rung {
   name: string
   comment: string
   il: string
+  /** .smbp'den gelen orijinal merdiven XML'i; IL değişmediyse dışa aktarımda aynen geri yazılır */
+  native?: { il: string; ladder: string; ladderSelected: boolean }
 }
 
 export type PouKind = 'PROGRAM' | 'FUNCTION_BLOCK' | 'FUNCTION'
@@ -127,6 +129,9 @@ export interface HmiProject {
   family: HmiFamily
   model: string
   screens: Screen[]
+  /** Kullanıcının boş Vijeo Designer Basic projesi (.vdz, base64). Dışa aktarmada IP/port/Unit ID yamalanır. */
+  vdzTemplate?: string
+  vdzTemplateName?: string
 }
 
 export interface ScadaProject {

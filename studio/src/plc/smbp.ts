@@ -4,7 +4,7 @@
 import type { DataType, PlcProject, Pou, Rung, Tag } from '../model/types'
 import { newRung, newTag, uid } from '../model/defaults'
 import { buildIoList } from '../model/addressing'
-import { findController, findModule } from '../model/catalog'
+import { baseModuleRef, findController, findModule } from '../model/catalog'
 
 const kid = (el: Element | null | undefined, name: string) => el ? Array.from(el.children).find(c => c.localName === name) : undefined
 const txt = (el: Element | null | undefined, name: string) => kid(el, name)?.textContent?.trim() ?? ''
@@ -35,7 +35,7 @@ export function importSmbp(xml: string): SmbpImport {
   const controller = txt(cpu, 'Reference')
   if (controller && !findController(controller)) warnings.push(`Denetleyici ${controller} katalogda yok, olduğu gibi tutuldu`)
   const modules = all(doc, 'ModuleExtensionObject').map(me => txt(me, 'Reference')).filter(Boolean)
-    .map(ref => { if (!findModule(ref)) warnings.push(`Modül ${ref} katalogda yok`); return { id: uid('m'), ref: ref.replace(/\/G$/, 'G') } })
+    .map(ref => { if (!findModule(ref)) warnings.push(`Modül ${ref} katalogda yok`); return { id: uid('m'), ref } })
   const eth = all(doc, 'EthernetConfiguration')[0]
   const ip = eth ? (txt(eth, 'IpAddress') || txt(eth, 'IPAddress')) : ''
 
@@ -47,7 +47,7 @@ export function importSmbp(xml: string): SmbpImport {
     if (!parent) continue
     const addr = ad.textContent?.trim() ?? ''
     const sym = txt(parent, 'Symbol')
-    if (!addr || !sym || seen.has(addr.toUpperCase())) continue
+    if (!addr || !sym || seen.has(addr.toUpperCase()) || /^%S/i.test(addr)) continue // %S/%SW sistem nesneleri hazır tanımlı
     seen.add(addr.toUpperCase())
     const isIo = /^%[IQ]/i.test(addr)
     tags.push(newTag(sym, dataTypeOfAddress(addr), addr, txt(parent, 'Comment'), { hmi: !isIo, scada: !isIo }))
@@ -60,7 +60,10 @@ export function importSmbp(xml: string): SmbpImport {
     for (const re of all(pe, 'RungEntity')) {
       const lines = all(re, 'InstructionLine').map(l => l.textContent ?? '')
       if (!lines.length && kid(re, 'LadderElements')?.children.length) warnings.push(`${txt(pe, 'Name')}: IL satırı olmayan merdiven basamağı atlandı`)
-      rungs.push(newRung(lines.join('\n'), txt(re, 'Name'), txt(re, 'MainComment')))
+      const r = newRung(lines.join('\n'), txt(re, 'Name'), txt(re, 'MainComment'))
+      const lad = kid(re, 'LadderElements')
+      if (lad && lad.children.length) r.native = { il: r.il, ladder: new XMLSerializer().serializeToString(lad), ladderSelected: txt(re, 'IsLadderSelected') === 'true' }
+      rungs.push(r)
     }
     pous.push({ id: uid('p'), name: txt(pe, 'Name') || `POU${pous.length}`, kind: 'PROGRAM', comment: txt(pe, 'Description'), rungs, declaration: '', body: '' })
   }
@@ -103,6 +106,43 @@ function setChild(doc: Document, parent: Element, name: string, value: string) {
   e.textContent = value
 }
 
+const escText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escAttr = (s: string) => escText(s).replace(/"/g, '&quot;')
+
+/** .NET XmlSerializer biçiminde yazar: 2 boşluk girinti, CRLF, boş öğe "<X />" */
+export function writeDotNetXml(doc: Document): string {
+  const out: string[] = ['<?xml version="1.0" encoding="utf-8"?>']
+  const walk = (el: Element, depth: number) => {
+    const ind = '  '.repeat(depth)
+    const attrs = Array.from(el.attributes).map(a => ` ${a.name}="${escAttr(a.value)}"`).join('')
+    const kidsEl = Array.from(el.children)
+    if (!kidsEl.length) {
+      const t = el.textContent ?? ''
+      out.push(t === '' ? `${ind}<${el.tagName}${attrs} />` : `${ind}<${el.tagName}${attrs}>${escText(t)}</${el.tagName}>`)
+      return
+    }
+    out.push(`${ind}<${el.tagName}${attrs}>`)
+    kidsEl.forEach(k => walk(k, depth + 1))
+    out.push(`${ind}</${el.tagName}>`)
+  }
+  walk(doc.documentElement, 0)
+  return out.join('\r\n')
+}
+
+/** Symbol ve Comment'i ME Basic sırasıyla (Address, Index, Symbol, Comment, ...) yazar */
+function setSymbol(doc: Document, el: Element, symbol: string, comment: string) {
+  let ref: Element | undefined = kid(el, 'Index') ?? kid(el, 'Address')
+  for (const [n, v] of [['Symbol', symbol], ['Comment', comment]] as const) {
+    let c = kid(el, n)
+    if (!c) {
+      c = doc.createElementNS(el.namespaceURI, n)
+      el.insertBefore(c, ref ? ref.nextElementSibling : el.firstElementChild)
+    }
+    c.textContent = v
+    ref = c
+  }
+}
+
 export interface SmbpExport {
   xml: string
   warnings: string[]
@@ -119,8 +159,8 @@ function patchTemplate(plc: PlcProject): SmbpExport {
   if (doc.querySelector('parsererror')) throw new Error('Şablon .smbp okunamadı')
   const cpuRef = txt(all(doc, 'Cpu')[0], 'Reference')
   if (cpuRef && cpuRef !== plc.controller) warnings.push(`Şablondaki denetleyici ${cpuRef}, projede ${plc.controller}. Donanım şablondan alındı.`)
-  const tplMods = all(doc, 'ModuleExtensionObject').map(e => txt(e, 'Reference').replace(/\/G$/, 'G'))
-  const prjMods = plc.modules.map(m => m.ref)
+  const tplMods = all(doc, 'ModuleExtensionObject').map(e => baseModuleRef(txt(e, 'Reference')))
+  const prjMods = plc.modules.map(m => baseModuleRef(m.ref))
   if (tplMods.join() !== prjMods.join()) warnings.push(`Şablon modülleri (${tplMods.join(', ') || 'yok'}) proje modülleriyle (${prjMods.join(', ') || 'yok'}) aynı değil. Donanımı ME Basic'te kontrol edin.`)
 
   // --- POU'lar ---
@@ -140,8 +180,15 @@ function patchTemplate(plc: PlcProject): SmbpExport {
     while (rungsEl.firstChild) rungsEl.removeChild(rungsEl.firstChild)
     for (const r of p.rungs) {
       const re = protoRung ? protoRung.cloneNode(true) as Element : doc.createElementNS(pe.namespaceURI, 'RungEntity')
-      const lad = kid(re, 'LadderElements') ?? re.appendChild(doc.createElementNS(pe.namespaceURI, 'LadderElements'))
+      let lad = kid(re, 'LadderElements') ?? re.appendChild(doc.createElementNS(pe.namespaceURI, 'LadderElements'))
       while (lad.firstChild) lad.removeChild(lad.firstChild)
+      const keepLadder = r.native && r.native.il === r.il
+      if (keepLadder) {
+        const frag = new DOMParser().parseFromString(r.native!.ladder, 'application/xml').documentElement
+        const imported = doc.importNode(frag, true) as Element
+        re.replaceChild(imported, lad)
+        lad = imported
+      }
       let ilEl = kid(re, 'InstructionLines')
       if (!ilEl) { ilEl = doc.createElementNS(pe.namespaceURI, 'InstructionLines'); re.appendChild(ilEl) }
       while (ilEl.firstChild) ilEl.removeChild(ilEl.firstChild)
@@ -154,41 +201,70 @@ function patchTemplate(plc: PlcProject): SmbpExport {
       }
       setChild(doc, re, 'Name', r.name)
       setChild(doc, re, 'MainComment', r.comment)
-      setChild(doc, re, 'IsLadderSelected', 'false')
+      setChild(doc, re, 'IsLadderSelected', keepLadder && r.native!.ladderSelected ? 'true' : 'false')
       rungsEl.appendChild(re)
     }
     container.appendChild(pe)
   })
 
+  // --- Ethernet / Modbus TCP sunucu ---
+  const eth = all(doc, 'EthernetConfiguration')[0]
+  if (eth) {
+    setChild(doc, eth, 'IpAddress', plc.ethernet.ip)
+    setChild(doc, eth, 'SubnetMask', plc.ethernet.mask)
+    setChild(doc, eth, 'GatewayAddress', plc.ethernet.gateway)
+    if (kid(eth, 'IpAllocationMode')) setChild(doc, eth, 'IpAllocationMode', 'FixedAddress')
+    const en = plc.ethernet.modbusServer ? 'true' : 'false'
+    if (kid(eth, 'ModbusServerEnabled')) setChild(doc, eth, 'ModbusServerEnabled', en)
+    const slave = kid(eth, 'ModbusTcpSlave')
+    if (slave && kid(slave, 'ModbusServerEnabled')) setChild(doc, slave, 'ModbusServerEnabled', en)
+  } else if (findController(plc.controller)?.ethernet) warnings.push('Şablonda EthernetConfiguration yok; IP ayarlarını ME Basic\'te yapın.')
+
   // --- Semboller ---
+  // Donanım (G/Ç) öğeleri: <Address> kardeşine Symbol/Comment yazılır (boşsa ME Basic hiç yazmaz, Index'ten sonra eklenir)
   const byAddr = new Map<string, Element>()
   for (const ad of all(doc, 'Address')) byAddr.set((ad.textContent ?? '').trim().toUpperCase(), ad.parentElement!)
+  const sw = all(doc, 'SoftwareConfiguration')[0]
+  const MEM: [RegExp, string, string, string][] = [
+    [/^%M(\d+)$/i, 'MemoryBits', 'MemoryBit', 'MemoryBitsMemoryAllocation'],
+    [/^%MW(\d+)$/i, 'MemoryWords', 'MemoryWord', 'MemoryWordsMemoryAllocation'],
+    [/^%MD(\d+)$/i, 'MemoryDoubleWords', 'MemoryDoubleWord', 'MemoryWordsMemoryAllocation'],
+    [/^%MF(\d+)$/i, 'MemoryFloats', 'MemoryFloat', 'MemoryWordsMemoryAllocation'],
+    [/^%KW(\d+)$/i, 'ConstantWords', 'ConstantWord', 'ConstantWordsMemoryAllocation'],
+  ]
+  const need = new Map<string, number>() // ayırma bloğu -> gereken adet
   const missing: Tag[] = []
   for (const t of plc.tags) {
     if (!t.address) continue
-    const el = byAddr.get(t.address.toUpperCase())
-    if (el) { setChild(doc, el, 'Symbol', t.name); setChild(doc, el, 'Comment', t.comment) }
-    else missing.push(t)
+    const A = t.address.toUpperCase()
+    const existing = byAddr.get(A)
+    if (existing) { setSymbol(doc, existing, t.name, t.comment); continue }
+    const mem = MEM.find(m => m[0].test(A))
+    const box = mem && sw ? kid(sw, mem[1]) : undefined
+    if (!mem || !box) { if (!/^%(I|Q|IW|QW)\d/.test(A)) missing.push(t); else warnings.push(`${t.address} donanımda yok (modül eksik olabilir)`); continue }
+    const idx = +A.match(mem[0])![1]
+    const el = doc.createElementNS(box.namespaceURI, mem[2])
+    for (const [n, v] of [['Address', A], ['Index', String(idx)], ['Symbol', t.name], ['Comment', t.comment]]) {
+      const c = doc.createElementNS(box.namespaceURI, n); if (v) c.textContent = v; el.appendChild(c)
+    }
+    // indekse göre sıralı ekle
+    const after = Array.from(box.children).find(c => +(txt(c, 'Index') || 0) > idx)
+    box.insertBefore(el, after ?? null)
+    byAddr.set(A, el)
+    const words = /^%M[DF]/.test(A) ? idx + 2 : idx + 1
+    need.set(mem[3], Math.max(need.get(mem[3]) ?? 0, words))
   }
-  // Şablonda bellek nesnesi listesi varsa (örn. <MemoryBits><MemoryBit>..), kardeşini klonlayarak ekle
-  for (const t of [...missing]) {
-    const kind = /^%M\d/i.test(t.address) ? 'MemoryBit' : /^%MW/i.test(t.address) ? 'MemoryWord' : /^%MF/i.test(t.address) ? 'MemoryFloat' : /^%MD/i.test(t.address) ? 'MemoryDoubleWord' : ''
-    const sample = kind ? all(doc, kind)[0] : undefined
-    if (!sample) continue
-    const ne = sample.cloneNode(true) as Element
-    setChild(doc, ne, 'Address', t.address)
-    const idx = t.address.match(/(\d+)$/)
-    if (kid(ne, 'Index') && idx) setChild(doc, ne, 'Index', idx[1])
-    setChild(doc, ne, 'Symbol', t.name)
-    setChild(doc, ne, 'Comment', t.comment)
-    sample.parentElement!.appendChild(ne)
-    missing.splice(missing.indexOf(t), 1)
+  // Manuel bellek ayırmada adres sınırı aşılıyorsa ForcedCount'u büyüt
+  for (const [allocName, count] of need) {
+    const al = sw ? kid(sw, allocName) : undefined
+    if (al && txt(al, 'Allocation') === 'Manual' && +txt(al, 'ForcedCount') < count) {
+      setChild(doc, al, 'ForcedCount', String(count))
+      warnings.push(`${allocName}: ayrılan adet ${count} yapıldı`)
+    }
   }
   if (missing.length) warnings.push(`${missing.length} sembol şablonda yer bulamadı (${missing.slice(0, 6).map(t => t.address).join(', ')}${missing.length > 6 ? '…' : ''}). IL'de adres olarak yazıldı; sembol listesi CSV ile ayrıca verildi.`)
 
-  let xml = new XMLSerializer().serializeToString(doc)
-  if (!xml.startsWith('<?xml')) xml = '<?xml version="1.0" encoding="utf-8"?>\n' + xml
-  return { xml, warnings, templated: true }
+  return { xml: writeDotNetXml(doc), warnings, templated: true }
 }
 
 function ioXml(plc: PlcProject, slot: number, tag: string, item: string, kind: 'DI' | 'DQ' | 'AI' | 'AQ', ind: string) {
@@ -221,7 +297,7 @@ function generateSmbp(plc: PlcProject, name: string): string {
   }
   s += `      </Cpu>\n      <Extensions>\n`
   plc.modules.forEach((m, i) => {
-    s += `        <ModuleExtensionObject>\n          <Index>${i + 1}</Index>\n          <Reference>${m.ref}</Reference>\n`
+    s += `        <ModuleExtensionObject>\n          <Index>${i}</Index>\n          <Reference>${m.ref}</Reference>\n`
     s += ioXml(plc, i + 1, 'DigitalInputs', 'DiscretInput', 'DI', '          ') + ioXml(plc, i + 1, 'DigitalOutputs', 'DiscretOutput', 'DQ', '          ')
     s += ioXml(plc, i + 1, 'AnalogInputs', 'AnalogIO', 'AI', '          ') + ioXml(plc, i + 1, 'AnalogOutputs', 'AnalogIO', 'AQ', '          ')
     s += `        </ModuleExtensionObject>\n`

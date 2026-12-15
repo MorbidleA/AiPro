@@ -6,7 +6,7 @@ Schneider Electric projeleri için tek arayüz:
 |---|---|---|
 | **PLC – TM221** | Machine Expert Basic | `.smbp` proje dosyası (IL basamakları + semboller), sembol CSV, G/Ç listesi |
 | **PLC – TM241** | Machine Expert (CODESYS) | PLCopen XML (POU + GVL), `.st` dosyaları, G/Ç listesi |
-| **HMI** | Vijeo Designer Basic / Vijeo Designer | Değişken CSV (Modbus adresli), ekran çizimleri (SVG), yerleşim tablosu |
+| **HMI** | Vijeo Designer Basic / Vijeo Designer | Şablon .vdz (ekipman IP'si yamalı), değişken CSV (Modbus adresli), ekran çizimleri (SVG), yerleşim tablosu |
 | **Web SCADA** | AiPro.Scada Windows hizmeti | `scada-config.json` (hizmet bunu okuyup sayfayı yayınlar) |
 
 Üst menüden **Proje / PLC / HMI / Web SCADA** arasında geçilir. **Dışa Aktar** ve **Yazdır** pencerelerinde istenen kombinasyon seçilir (Hepsi, PLC + HMI, PLC + Web SCADA, sadece biri…).
@@ -49,7 +49,9 @@ Proje tarayıcıda otomatik saklanır. `Ctrl+S` → `.aipro.json` indirir, `Ctrl
 ME'de denetleyiciyi seçerek proje açın → *Proje > PLCopenXML İçe Aktar* → üretilen `*_PLCopen.xml`. Ardından programları MAST görevine ekleyin.
 
 ### Vijeo Designer / Basic
-*Değişkenler > İçe Aktar* ile `Degiskenler_VijeoDesigner.csv`. Ekran proje dosyaları (.vdz) kapalı formattır; ekranlar birebir ölçekli SVG ve koordinat tablosu olarak verilir.
+HMI sekmesinde *Şablon .vdz yükle* ile Vijeo Designer Basic'te kaydedilmiş boş projenizi verin: model okunur, dışa aktarmada Modbus TCP ekipmanının IP / port / Unit ID'si PLC ayarlarına göre yamalanmış `.vdz` üretilir. Ardından *Değişkenler > İçe Aktar* ile `Degiskenler_VijeoDesigner.csv`. Ekranlar (.vdz içinde ikili) henüz yazılmıyor; birebir ölçekli SVG ve koordinat tablosu olarak verilir.
+
+Örnek dosyalar: `ornekler/` (gerçek TM221CE40T şablonu üzerine üretilmiş .smbp, proje json'u, HMI CSV).
 
 ## Web SCADA hizmeti
 

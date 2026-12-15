@@ -4,6 +4,8 @@ import { DATA_TYPES } from '../model/types'
 import { newTag } from '../model/defaults'
 import { importSmbp, dataTypeOfAddress } from '../plc/smbp'
 import { importPlcOpen } from '../plc/plcopen'
+import { findHmi } from '../model/catalog'
+import { readVdz, toBase64 } from '../hmi/vdz'
 
 export type ImportKind = 'project' | 'smbp' | 'plcopen' | 'csv' | 'unknown'
 
@@ -85,7 +87,29 @@ export interface ImportOutcome {
   replaceProject?: Project
 }
 
+/** Vijeo Designer Basic .vdz şablonu: model ve ekipman bilgisi okunur, dosya dışa aktarmada yamalanmak üzere saklanır */
+export async function analyzeVdz(file: File): Promise<ImportOutcome> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const info = await readVdz(bytes)
+  const warnings: string[] = []
+  const model = info.model ?? info.targetType
+  if (!model) warnings.push('Panel modeli okunamadı')
+  else if (!findHmi(model)) warnings.push(`${model} katalogda yok; model alanı yine de ayarlanacak`)
+  if (!info.equipments.length) warnings.push('Modbus TCP ekipmanı bulunamadı: IP yamalanamaz')
+  const eq = info.equipments.map(e => `${e.equipment} ${e.ip}:${e.port} unit ${e.unitId}`).join(', ')
+  return {
+    message: `${file.name}: ${model ?? '?'}${eq ? ` · ${eq}` : ''} (HMI şablonu olarak saklanacak)`, warnings,
+    apply: d => {
+      d.hmi.vdzTemplate = toBase64(bytes)
+      d.hmi.vdzTemplateName = file.name
+      d.hmi.family = 'VDB'
+      if (model) d.hmi.model = model
+    },
+  }
+}
+
 export async function analyzeImport(file: File, smbpMode: 'full' | 'template' = 'full'): Promise<ImportOutcome> {
+  if (/\.vdz$/i.test(file.name)) return analyzeVdz(file)
   const text = await readFileText(file)
   const kind = detectKind(file.name, text)
   if (kind === 'project') {
@@ -134,5 +158,5 @@ export async function analyzeImport(file: File, smbpMode: 'full' | 'template' = 
     const r = importTagsCsv(text)
     return { message: `${file.name}: ${r.tags.length} değişken birleştirilecek`, warnings: r.warnings, apply: d => { d.plc.tags = mergeTags(d.plc.tags, r.tags) } }
   }
-  throw new Error('Desteklenmeyen dosya. Desteklenen: .aipro.json, .smbp, PLCopen .xml, .csv')
+  throw new Error('Desteklenmeyen dosya. Desteklenen: .aipro.json, .smbp, PLCopen .xml, .csv, .vdz')
 }
