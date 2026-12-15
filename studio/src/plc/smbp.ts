@@ -161,9 +161,8 @@ export interface SmbpExport {
   templated: boolean
 }
 
-/** ME Basic TimerTM/Base değerleri. Sadece OneSecond gerçek dosyada görüldü; diğerleri doğrulanacak. */
-export const TIMER_BASE: Record<TimerBase, string> = { '1ms': 'OneMillisecond', '10ms': 'TenMilliseconds', '100ms': 'HundredMilliseconds', '1s': 'OneSecond', '1min': 'OneMinute' }
-const TIMER_BASE_OK = new Set<TimerBase>(['1s'])
+/** ME Basic TimerTM/Base değerleri (hepsi gerçek ME Basic dosyalarıyla doğrulandı) */
+export const TIMER_BASE: Record<TimerBase, string> = { '1ms': 'OneMilliSeconds', '10ms': 'TenMilliSeconds', '100ms': 'OneHundredMilliSeconds', '1s': 'OneSecond', '1min': 'OneMinute' }
 export const TIMER_BASE_MS: Record<TimerBase, number> = { '1ms': 1, '10ms': 10, '100ms': 100, '1s': 1000, '1min': 60000 }
 
 /** Programda geçen %TM'ler + tanımlı olanlar (varsayılan TON / 1 s / 0) */
@@ -280,8 +279,7 @@ function patchTemplate(plc: PlcProject): SmbpExport {
       }
       setChild(doc, el, 'Preset', String(Math.max(0, Math.min(65535, Math.round(t.preset)))))
       setChild(doc, el, 'Base', TIMER_BASE[t.base])
-      if (!TIMER_BASE_OK.has(t.base)) warnings.push(`${t.address}: zaman tabanı ${t.base} ("${TIMER_BASE[t.base]}") ME Basic'te henüz doğrulanmadı`)
-      if (t.type !== 'TON') { setChild(doc, el, 'Type', t.type); warnings.push(`${t.address}: ${t.type} tipi dosyaya "Type" olarak yazıldı, doğrulanmadı`) }
+      if (t.type !== 'TON') setChild(doc, el, 'Type', t.type) // Base'den sonra <Type>TOF|TP</Type> (ME Basic'te doğrulandı)
       else kid(el, 'Type')?.remove()
       if (!t.preset) warnings.push(`${t.address}: ön ayar (Preset) 0`)
     }

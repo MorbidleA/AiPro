@@ -1,10 +1,5 @@
-Zamanlayici teshisi. Hepsi bos projeniz + tek basamak: %I0.0 -> %TM0 -> %Q0.0
-Her dosya dogrulanmamis tek bir ayar deniyor. Hangileri acilmiyorsa, ya da
-acildiginda Tools > Timers'ta tip/taban yanlis gorunuyorsa yazin.
-
-Z1_taban_100ms   TON, 100 ms, 50   (5 sn)
-Z2_taban_10ms    TON, 10 ms, 500   (5 sn)
-Z3_taban_1ms     TON, 1 ms, 5000   (5 sn)  - 1 ms taban sadece bazi %TM'lerde olabilir
-Z4_taban_1dk     TON, 1 dk, 2      (2 dk)
-Z5_tip_TOF       TOF, 1 s, 5
-Z6_tip_TP        TP, 1 s, 5
+Zamanlayici teshisi (bos projeniz uzerine).
+Z4_taban_1dk / Z5_tip_TOF / Z6_tip_TP : dogrulandi.
+Z8_tum_tabanlar : 5 basamak, duzeltilmis taban adlariyla
+  %TM0 TON 1 ms x5000, %TM1 TON 10 ms x500, %TM2 TON 100 ms x50 (hepsi 5 sn)
+  %TM3 TOF 1 s x5, %TM4 TP 1 dk x2

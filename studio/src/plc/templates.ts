@@ -61,7 +61,7 @@ export const TEMPLATES: Template[] = [
         ? { address: `%TM${i}`, type: 'TON', base: '1s', preset: +p.sec }
         : { address: `%TM${i}`, type: 'TON', base: '100ms', preset: Math.round(+p.sec * 10) }],
       st: L(`tonGecikme${i}(IN := ${p.in}, PT := T#${p.sec}S);`, `${p.out} := tonGecikme${i}.Q;`),
-      stDecl: [`tonGecikme${i} : TON;`], notes: Number.isInteger(+p.sec) ? [] : ['Kesirli süre 100 ms taban ile yazılır (ME Basic adı doğrulanmadı); tam saniye önerilir'],
+      stDecl: [`tonGecikme${i} : TON;`], notes: Number.isInteger(+p.sec) ? [] : ['Kesirli süre 100 ms taban ile yazılır'],
     }),
   },
   {

@@ -283,7 +283,7 @@ function LadderProgram({ p }: { p: Project }) {
   )
 }
 
-const BASES: [TimerBase, string][] = [['1s', '1 s'], ['100ms', '100 ms *'], ['10ms', '10 ms *'], ['1ms', '1 ms *'], ['1min', '1 dk *']]
+const BASES: [TimerBase, string][] = [['1ms', '1 ms'], ['10ms', '10 ms'], ['100ms', '100 ms'], ['1s', '1 s'], ['1min', '1 dk']]
 
 /** TM221 %TM yapılandırması: programda geçen zamanlayıcılar */
 function TimerTable({ plc }: { plc: PlcProject }) {
@@ -295,7 +295,7 @@ function TimerTable({ plc }: { plc: PlcProject }) {
   }, 'tm' + t.address)
   return (
     <div className="card" style={{ marginBottom: 10 }}>
-      <b>Zamanlayıcılar</b> <span className="muted">(ME Basic: Tools &gt; Timers · * işaretli tabanlar henüz ME Basic'te doğrulanmadı)</span>
+      <b>Zamanlayıcılar</b> <span className="muted">(ME Basic: Tools &gt; Timers)</span>
       <table className="tbl" style={{ marginTop: 6 }}>
         <thead><tr><th>Adres</th><th>Sembol</th><th>Tip</th><th>Taban</th><th>Ön ayar</th><th>Süre</th></tr></thead>
         <tbody>{list.map(t => (

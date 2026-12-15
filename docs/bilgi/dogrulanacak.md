@@ -23,7 +23,7 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 - [x] Ortak koşuldan birden çok bobin (dikey dağıtım, sütun 12) ME Basic'te hatasız açıldı
 - [ ] `FallingEdge`, `NegatedCoil` adları (şimdilik bu basamaklar IL kalır)
 - [x] Zamanlayıcı (TON, 1 s) LD bloğu + Timers/TimerTM üretimi (örnek açıldı: kullanıcı onayı bekleniyor)
-- [ ] TimerTM Base adları: HundredMilliseconds / TenMilliseconds / OneMillisecond / OneMinute (`ornekler/teshis3/`)
-- [ ] TOF/TP: `<Type>` öğe adı ve yeri (`ornekler/teshis3/Z5, Z6`)
+- [x] TimerTM Base adları: OneMilliSeconds, TenMilliSeconds, OneHundredMilliSeconds, OneSecond, OneMinute (yanlış ad = dosya açılmaz)
+- [x] TOF/TP: Base'den sonra `<Type>TOF</Type>` / `<Type>TP</Type>` kabul ediliyor
 - [ ] TimerTM'de Symbol/Comment yeri
 - [ ] Sayaç (%C) bloğu

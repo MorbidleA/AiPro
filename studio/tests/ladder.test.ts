@@ -69,3 +69,32 @@ describe('Timers bölümü', () => {
     expect(back.plc.timers).toEqual([{ address: '%TM0', type: 'TON', base: '1s', preset: 0 }, { address: '%TM2', type: 'TON', base: '1s', preset: 7 }])
   })
 })
+
+describe('zaman tabanları (ME Basic Z7 örneği)', () => {
+  it('içe aktarma tabanları okur, dışa aktarma aynı Timers bölümünü ve aynı LD basamaklarını üretir', async () => {
+    const { exportSmbp, importSmbp } = await import('../src/plc/smbp')
+    const src = readFileSync(resolve(__dirname, 'fixtures/TM221_zamanlayici_tabanlar.smbp'), 'utf8')
+    const imp = importSmbp(src)
+    expect(imp.plc.timers).toEqual([
+      { address: '%TM0', type: 'TON', base: '1ms', preset: 5 },
+      { address: '%TM1', type: 'TON', base: '10ms', preset: 10 },
+      { address: '%TM2', type: 'TON', base: '100ms', preset: 100 },
+    ])
+    const plc = imp.plc as import('../src/model/types').PlcProject
+    // IL'i değiştirip LD'nin yeniden üretilmesini zorla (native ladder kullanılmasın)
+    for (const r of plc.pous[0].rungs) r.native = undefined
+    const out = exportSmbp(plc, 'x')
+    const pick = (x: string) => x.replace(/^﻿/, '').replace(/\r\n/g, '\n').match(/<Timers>[\s\S]*?<\/Timers>/)![0]
+    expect(pick(out.xml)).toBe(pick(src))
+    const lad = (x: string) => {
+      const d = new DOMParser().parseFromString(x.replace(/^﻿/, ''), 'application/xml')
+      return Array.from(d.getElementsByTagName('RungEntity')).map(r => Array.from(r.getElementsByTagName('LadderEntity')).map(e =>
+        ['ElementType', 'Descriptor', 'Row', 'Column', 'ChosenConnection'].map(n => e.getElementsByTagName(n)[0]?.textContent ?? '').join('|')).sort())
+    }
+    // Rung 0 ve 1 birebir; rung 2'de kullanıcı bloğu 4. sütuna koymuş (yerleşim serbest), öğe türleri aynı
+    const a = lad(out.xml), b = lad(src)
+    expect(a.slice(0, 2)).toEqual(b.slice(0, 2))
+    const types = (r: string[]) => r.map(x => x.split('|').slice(0, 2).join('|')).sort()
+    expect(types(a[2])).toEqual(types(b[2]))
+  })
+})
