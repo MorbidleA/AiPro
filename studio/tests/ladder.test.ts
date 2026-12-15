@@ -21,9 +21,8 @@ describe('IL -> ME Basic merdiveni', () => {
       expect(got).toEqual(want)
     })
   }
-  it('desteklenmeyenler null (MPS, BLK, kenar %Q)', () => {
+  it('desteklenmeyenler null (MPS, kenar %Q)', () => {
     expect(ilToLadder(['LD    1', 'MPS', 'AND   %M20', 'S     %M21', 'MPP', 'AND   %M22', 'R     %M23'])).toBeNull()
-    expect(ilToLadder(['BLK   %TM0', 'LD    %M27', 'IN', 'OUT_BLK', 'LD    Q', 'ST    %M28', 'END_BLK'])).toBeNull()
     expect(ilToLadder(['LDR   %Q0.0', 'ST    %M1'])).toBeNull()
   })
   it('çoklu çıkış ve iç içe paralel çizilir', () => {
@@ -35,5 +34,38 @@ describe('IL -> ME Basic merdiveni', () => {
     expect(connText(at(1, 1)!.conn)).toBe('Up, Left')
     expect(at(1, 14)!.type).toBe('SetCoil')
     expect(at(1, 12)!.type).toBe('VerticalLine')
+  })
+})
+
+describe('zamanlayıcı', () => {
+  it('ME Basic örneğindeki %TM0 basamağı birebir', () => {
+    const r = rungs[8]
+    const il = Array.from(r.getElementsByTagName('InstructionLine')).map(e => e.textContent!)
+    const want = Array.from(r.getElementsByTagName('LadderEntity')).map(e => sig(t(e, 'ElementType'), t(e, 'Row'), t(e, 'Column'), t(e, 'ChosenConnection'), t(e, 'Descriptor'))).sort()
+    const got = ilToLadder(il)!.map(c => sig(c.type, c.row, c.col, connText(c.conn), c.descriptor ?? '')).sort()
+    expect(got).toEqual(want)
+  })
+  it('paralel koşul ve birden çok çıkış', () => {
+    const c = ilToLadder(['BLK   %TM3', 'LD    %I0.0', 'OR    %M1', 'IN', 'OUT_BLK', 'LD    Q', 'ST    %Q0.0', 'S     %M2', 'END_BLK'])!
+    expect(c.find(x => x.type === 'Timer')).toMatchObject({ col: 2, descriptor: '%TM3' })
+    expect(c.filter(x => x.col === 14).map(x => x.type)).toEqual(['Coil', 'SetCoil'])
+  })
+})
+
+describe('Timers bölümü', () => {
+  it('kullanılan %TM şablona TimerTM olarak yazılır, içe aktarmada geri okunur', async () => {
+    const { exportSmbp, importSmbp } = await import('../src/plc/smbp')
+    const tpl = readFileSync(resolve(__dirname, 'fixtures/TM221CE40T_bos.smbp'), 'utf8')
+    const imp = importSmbp(tpl)
+    const plc = { ...imp.plc, tags: [], timers: [{ address: '%TM2', type: 'TON' as const, base: '1s' as const, preset: 7 }] } as never as import('../src/model/types').PlcProject
+    plc.pous = [{ id: 'p', name: 'Ana', kind: 'PROGRAM', comment: '', declaration: '', body: '', rungs: [
+      { id: 'r1', name: 'T', comment: '', il: 'BLK   %TM2\nLD    %I0.0\nIN\nOUT_BLK\nLD    Q\nST    %Q0.0\nEND_BLK' },
+      { id: 'r2', name: 'T0', comment: '', il: 'BLK   %TM0\nLD    %I0.1\nIN\nOUT_BLK\nLD    Q\nST    %Q0.1\nEND_BLK' }] }]
+    const r = exportSmbp(plc, 'x')
+    expect(r.xml).toContain('<TimerTM>\r\n        <Address>%TM0</Address>\r\n        <Index>0</Index>\r\n        <Preset>0</Preset>\r\n        <Base>OneSecond</Base>\r\n      </TimerTM>\r\n      <TimerTM>\r\n        <Address>%TM2</Address>')
+    expect(r.xml).toContain('<ElementType>Timer</ElementType>')
+    expect(r.warnings.some(w => w.includes('%TM0') && w.includes('Preset'))).toBe(true)
+    const back = importSmbp(r.xml)
+    expect(back.plc.timers).toEqual([{ address: '%TM0', type: 'TON', base: '1s', preset: 0 }, { address: '%TM2', type: 'TON', base: '1s', preset: 7 }])
   })
 })

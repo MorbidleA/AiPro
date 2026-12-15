@@ -20,6 +20,10 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 1 IP · 2 Modbus sunucu · 3 G/Ç sembolü · 4 %M sembolü · 5 basit IL basamağı · 6 Türkçe basamak adı · 7 karşılaştırma/işlem bloğu · 8 S/R · 9 POU adı.
 - [x] 1. set: 9 dosyanın hepsi tek başına açıldı (2'de Modbus mapping yapılandırma hatası → düzeltildi). Kullanıcı ladder (LD) istiyor.
 - [x] 2. set: hiçbiri açılma hatası vermedi → asıl sebep Modbus mapping'in açılmasıydı (düzeltildi). LDR %Q0.0 geçersiz.
-- [ ] Ortak koşuldan birden çok bobin (dikey dağıtım, sütun 12) ME Basic'te doğru açılıyor mu, IL'i MPS/MPP'ye çeviriyor mu?
+- [x] Ortak koşuldan birden çok bobin (dikey dağıtım, sütun 12) ME Basic'te hatasız açıldı
 - [ ] `FallingEdge`, `NegatedCoil` adları (şimdilik bu basamaklar IL kalır)
-- [ ] Zamanlayıcı/sayaç bloklarını Studio'dan üretmek
+- [x] Zamanlayıcı (TON, 1 s) LD bloğu + Timers/TimerTM üretimi (örnek açıldı: kullanıcı onayı bekleniyor)
+- [ ] TimerTM Base adları: HundredMilliseconds / TenMilliseconds / OneMillisecond / OneMinute (`ornekler/teshis3/`)
+- [ ] TOF/TP: `<Type>` öğe adı ve yeri (`ornekler/teshis3/Z5, Z6`)
+- [ ] TimerTM'de Symbol/Comment yeri
+- [ ] Sayaç (%C) bloğu

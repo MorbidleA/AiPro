@@ -63,6 +63,16 @@ export interface EthernetSettings {
   modbusUnitId: number
 }
 
+export type TimerType = 'TON' | 'TOF' | 'TP'
+export type TimerBase = '1ms' | '10ms' | '100ms' | '1s' | '1min'
+/** TM221 %TMi yapılandırması (ME Basic: SoftwareConfiguration/Timers/TimerTM) */
+export interface TimerCfg {
+  address: string
+  type: TimerType
+  base: TimerBase
+  preset: number
+}
+
 export interface PlcProject {
   family: PlcFamily
   controller: string
@@ -70,6 +80,8 @@ export interface PlcProject {
   ethernet: EthernetSettings
   tags: Tag[]
   pous: Pou[]
+  /** TM221 zamanlayıcıları (%TM). Programda kullanılıp burada olmayanlar TON / 1 s / 0 kabul edilir. */
+  timers?: TimerCfg[]
   /** İçe aktarılan / kullanıcının verdiği boş .smbp şablonu (ham XML). Export bunu yamalar. */
   smbpTemplate?: string
   smbpTemplateName?: string

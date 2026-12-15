@@ -146,6 +146,16 @@ export function ilToLadder(lines: string[]): LadderCell[] | null {
       if (shift) g.line(0, 0)
       if (!place(g, expr, 0, shift, width(expr))) return null
     }
+    if (pr.block) {
+      // ME Basic örneği: kontak (0) - Line (1) - Timer (2-3); blok koşuldan bir hücre sonra
+      if (!expr || !/^%TM\d+$/i.test(pr.block.operand)) return null
+      const tcol = ew + 1
+      if (tcol + 1 > exprEnd) return null
+      for (let c = ew; c < tcol; c++) g.line(0, c)
+      g.put({ type: 'Timer', row: 0, col: tcol, conn: new Set(['Left', 'Right']), descriptor: pr.block.operand.toUpperCase() }, 2)
+      // bloğun gövdesi alt satırlara taşar: koşul dalları bloğun altına girmesin
+      ew = tcol + 2
+    }
     // ifadeden çıkış dağıtım noktasına kadar dolgu
     const fan = multi ? LAST - 2 : null
     const fillTo = multi ? LAST - 2 : outs[0].kind === 'OP' ? LAST - 2 : LAST - 1

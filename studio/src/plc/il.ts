@@ -18,6 +18,8 @@ export interface ParsedRung {
   error?: string
   expr?: LNode
   outputs: LOutput[]
+  /** BLK %TMi ... END_BLK: giriş koşulu expr, Q çıkışına bağlı çıkışlar outputs */
+  block?: { operand: string }
 }
 
 const stripComment = (l: string) => l.replace(/\(\*.*?\*\)/g, '').replace(/\/\/.*$/, '').trim()
@@ -35,9 +37,24 @@ function contact(op: string, operand: string): LNode {
   return { t: 'c', operand: cmp ? operand.replace(/^\[\s*|\s*\]$/g, '') : operand, neg: neg && !edge, edge, cmp }
 }
 
+/** ME Basic zamanlayıcı bloğu: BLK %TMi / <koşul> / IN / OUT_BLK / LD Q / <çıkışlar> / END_BLK */
+function parseBlock(lines: string[]): ParsedRung {
+  const U = lines.map(l => l.replace(/\s+/g, ' ').toUpperCase())
+  const m = U[0].match(/^BLK (%TM\d+)$/)
+  const iIn = U.indexOf('IN'), iOut = U.indexOf('OUT_BLK'), iEnd = U.indexOf('END_BLK')
+  if (!m || iIn < 2 || iOut !== iIn + 1 || U[iOut + 1] !== 'LD Q' || iEnd !== U.length - 1 || iEnd <= iOut + 2)
+    return { ok: false, error: 'Blok biçimi desteklenmiyor (BLK %TMi / koşul / IN / OUT_BLK / LD Q / çıkışlar / END_BLK)', outputs: [] }
+  const cond = parseIl(lines.slice(1, iIn).join('\n'))
+  if (!cond.ok || cond.outputs.length || !cond.expr) return { ok: false, error: cond.error ?? 'Zamanlayıcı giriş koşulu çözülemedi', outputs: [] }
+  const out = parseIl(['LD    Q', ...lines.slice(iOut + 2, iEnd)].join('\n'))
+  if (!out.ok || !out.outputs.length || out.expr?.t !== 'c') return { ok: false, error: out.error ?? 'Zamanlayıcı çıkışı çözülemedi (LD Q sonrası sadece ST/S/R)', outputs: [] }
+  return { ok: true, expr: cond.expr, outputs: out.outputs, block: { operand: m[1] } }
+}
+
 export function parseIl(il: string): ParsedRung {
   const lines = il.split('\n').map(stripComment).filter(Boolean)
   if (!lines.length) return { ok: true, outputs: [] }
+  if (/^BLK\s/i.test(lines[0])) return parseBlock(lines)
   let acc: LNode | null = null
   const stack: { prev: LNode; op: 'AND' | 'OR' }[] = []
   const outputs: LOutput[] = []
@@ -163,8 +180,9 @@ export function rungToSvg(il: string, res: Resolver, minCols = 6): { svg: string
   const p = parseIl(il)
   if (!p.ok) return { svg: null, error: p.error }
   if (!p.expr && !p.outputs.length) return { svg: null, error: 'Boş basamak' }
-  const ew = p.expr ? w(p.expr) : 0
-  const eh = p.expr ? h(p.expr) : 1
+  const ew0 = p.expr ? w(p.expr) : 0
+  const ew = ew0 + (p.block ? 1 : 0)
+  const eh = Math.max(p.expr ? h(p.expr) : 1, p.block ? 2 : 1)
   const outW = 2 * CW
   const cols = Math.max(ew + 1, minCols)
   const outs = p.outputs.length ? p.outputs : [{ kind: 'OP', operand: '' } as LOutput]
@@ -174,6 +192,14 @@ export function rungToSvg(il: string, res: Resolver, minCols = 6): { svg: string
   let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${STYLE}`
   s += `<line x1="${RAIL / 2}" y1="4" x2="${RAIL / 2}" y2="${H - 4}" class="rail"/><line x1="${W - RAIL / 2}" y1="4" x2="${W - RAIL / 2}" y2="${H - 4}" class="rail"/>`
   if (p.expr) s += drawNode(p.expr, x0, 0, res)
+  if (p.block) {
+    const bx = x0 + ew0 * CW, cy = CH / 2 + 6, r = res(p.block.operand)
+    s += `<line x1="${bx}" y1="${cy}" x2="${bx + 14}" y2="${cy}" class="w"/><rect x="${bx + 14}" y="${cy - 18}" width="${CW - 28}" height="${CH + 20}" class="box"/>`
+    s += `<line x1="${bx + CW - 14}" y1="${cy}" x2="${bx + CW}" y2="${cy}" class="w"/>`
+    s += `<text x="${bx + CW / 2}" y="${cy - 22}" class="t n">${esc(clip(r.name ?? p.block.operand))}</text>`
+    s += `<text x="${bx + 22}" y="${cy + 4}" class="t a" style="text-anchor:start">IN</text><text x="${bx + CW - 22}" y="${cy + 4}" class="t a" style="text-anchor:end">Q</text>`
+    s += `<text x="${bx + CW / 2}" y="${cy + 30}" class="t">${esc(p.block.operand)}</text>`
+  }
   const ex = x0 + ew * CW
   const ox = x0 + cols * CW
   const cy0 = CH / 2 + 6
@@ -221,8 +247,16 @@ export function rungToSt(il: string, nameOf: (op: string) => string, edgeCounter
     const j = parts.join(' OR ')
     return top ? j : `(${j})`
   }
-  const cond = p.expr ? ex(p.expr) : 'TRUE'
+  let cond = p.expr ? ex(p.expr) : 'TRUE'
   const out: string[] = [...pre]
+  if (p.block) {
+    // TM221 %TMi -> TON örneği; süre (PT) ME Expert'te ayarlanmalı
+    const inst = nameOf(p.block.operand).replace(/[^\w]/g, '_')
+    edgeInstances.push(`${inst} : TON;`)
+    warnings.push(`${p.block.operand}: TON örneği ${inst} oluşturuldu, PT süresini ayarlayın`)
+    out.push(`${inst}(IN := ${cond}, PT := T#0S);`)
+    cond = `${inst}.Q`
+  }
   for (const o of p.outputs) {
     const t = o.kind === 'OP' ? '' : nameOf(o.operand)
     if (o.kind === 'ST') out.push(`${t} := ${cond};`)

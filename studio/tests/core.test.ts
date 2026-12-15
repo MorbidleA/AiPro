@@ -22,10 +22,12 @@ describe('IL', () => {
     expect(r.ok).toBe(true)
     expect(r.outputs[0]).toEqual({ kind: 'OP', operand: '%MW1 := %MW1 + 1' })
   })
-  it('BLK çizilmez ama hata vermez', () => {
+  it('zamanlayıcı bloğu çizilir, bilinmeyen blok hata verir', () => {
     const r = rungToSvg('BLK %TM0\nLD %I0.0\nIN\nOUT_BLK\nLD Q\nST %Q0.0\nEND_BLK', () => ({}))
-    expect(r.svg).toBeNull()
-    expect(r.error).toBeTruthy()
+    expect(r.svg).toContain('%TM0')
+    const bad = rungToSvg('BLK %TM0\nLD %I0.0\nIN\nR\nOUT_BLK\nLD Q\nST %Q0.0\nEND_BLK', () => ({}))
+    expect(bad.svg).toBeNull()
+    expect(bad.error).toBeTruthy()
   })
   it('SVG üretir', () => {
     expect(rungToSvg('LD %I0.0\nST %Q0.0', () => ({})).svg).toContain('<svg')

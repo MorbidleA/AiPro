@@ -2,7 +2,7 @@
 // .smbp düz XML'dir (ProjectDescriptor). En güvenilir yol: kullanıcının Machine Expert Basic'te
 // oluşturduğu (donanımı ayarlanmış) boş projeyi ŞABLON olarak almak ve sadece programı + sembolleri yamalamak.
 import { ilToLadder, ladderXml } from './ladder'
-import type { DataType, PlcProject, Pou, Rung, Tag } from '../model/types'
+import type { DataType, PlcProject, Pou, Rung, Tag, TimerBase, TimerCfg } from '../model/types'
 import { newRung, newTag, uid } from '../model/defaults'
 import { buildIoList } from '../model/addressing'
 import { baseModuleRef, findController, findModule } from '../model/catalog'
@@ -68,6 +68,17 @@ export function importSmbp(xml: string): SmbpImport {
     }
     pous.push({ id: uid('p'), name: txt(pe, 'Name') || `POU${pous.length}`, kind: 'PROGRAM', comment: txt(pe, 'Description'), rungs, declaration: '', body: '' })
   }
+  // Zamanlayıcılar
+  const timers: TimerCfg[] = []
+  for (const te of all(doc, 'TimerTM')) {
+    const address = txt(te, 'Address').toUpperCase()
+    if (!/^%TM\d+$/.test(address)) continue
+    const bs = txt(te, 'Base')
+    const base = (Object.keys(TIMER_BASE) as TimerBase[]).find(k => TIMER_BASE[k] === bs)
+    if (!base) warnings.push(`${address}: bilinmeyen zaman tabanı "${bs}", 1 s kabul edildi`)
+    const ty = txt(te, 'Type').toUpperCase()
+    timers.push({ address, type: ty === 'TOF' || ty === 'TP' ? ty : 'TON', base: base ?? '1s', preset: +txt(te, 'Preset') || 0 })
+  }
   return {
     name: txt(root, 'Name') || 'İçe Aktarılan',
     warnings,
@@ -76,7 +87,7 @@ export function importSmbp(xml: string): SmbpImport {
       controller: controller || 'TM221CE24T',
       modules,
       ethernet: { ip: ip || '192.168.1.10', mask: (eth && txt(eth, 'SubnetMask')) || '255.255.255.0', gateway: (eth && txt(eth, 'GatewayAddress')) || '0.0.0.0', modbusServer: true, modbusUnitId: 255 },
-      tags, pous,
+      tags, pous, timers,
       smbpTemplate: xml, // içe aktarılan proje aynı zamanda şablon olur
     },
   }
@@ -148,6 +159,23 @@ export interface SmbpExport {
   xml: string
   warnings: string[]
   templated: boolean
+}
+
+/** ME Basic TimerTM/Base değerleri. Sadece OneSecond gerçek dosyada görüldü; diğerleri doğrulanacak. */
+export const TIMER_BASE: Record<TimerBase, string> = { '1ms': 'OneMillisecond', '10ms': 'TenMilliseconds', '100ms': 'HundredMilliseconds', '1s': 'OneSecond', '1min': 'OneMinute' }
+const TIMER_BASE_OK = new Set<TimerBase>(['1s'])
+export const TIMER_BASE_MS: Record<TimerBase, number> = { '1ms': 1, '10ms': 10, '100ms': 100, '1s': 1000, '1min': 60000 }
+
+/** Programda geçen %TM'ler + tanımlı olanlar (varsayılan TON / 1 s / 0) */
+export function usedTimers(plc: PlcProject): TimerCfg[] {
+  const map = new Map<string, TimerCfg>()
+  for (const t of plc.timers ?? []) map.set(t.address.toUpperCase(), t)
+  const byName = new Map(plc.tags.map(t => [t.name.toUpperCase(), t.address.toUpperCase()]))
+  for (const pou of plc.pous) for (const r of pou.rungs) for (const m of r.il.matchAll(/%TM\d+|\b[A-Za-z_]\w*\b/gi)) {
+    const a = /^%TM/i.test(m[0]) ? m[0].toUpperCase() : byName.get(m[0].toUpperCase())
+    if (a && /^%TM\d+$/.test(a) && !map.has(a)) map.set(a, { address: a, type: 'TON', base: '1s', preset: 0 })
+  }
+  return [...map.values()].sort((a, b) => +a.address.slice(3) - +b.address.slice(3))
 }
 
 export function exportSmbp(plc: PlcProject, projectName: string): SmbpExport {
@@ -233,6 +261,31 @@ function patchTemplate(plc: PlcProject): SmbpExport {
     if (kid(eth, 'ModbusServerEnabled')) setChild(doc, eth, 'ModbusServerEnabled', en)
     if (kid(eth, 'ProgrammingProtocolEnabled')) setChild(doc, eth, 'ProgrammingProtocolEnabled', 'true')
   } else if (findController(plc.controller)?.ethernet) warnings.push('Şablonda EthernetConfiguration yok; IP ayarlarını ME Basic\'te yapın.')
+
+  // --- Zamanlayıcılar (SoftwareConfiguration/Timers/TimerTM: Address, Index, Preset, Base) ---
+  const swc = all(doc, 'SoftwareConfiguration')[0]
+  const timersEl = swc ? kid(swc, 'Timers') : undefined
+  const tms = usedTimers(plc)
+  if (tms.length && !timersEl) warnings.push('Şablonda Timers bölümü yok; zamanlayıcıları ME Basic\'te ayarlayın.')
+  if (timersEl) {
+    for (const t of tms) {
+      const idx = +t.address.slice(3)
+      let el = Array.from(timersEl.children).find(c => txt(c, 'Address').toUpperCase() === t.address)
+      if (!el) {
+        el = doc.createElementNS(timersEl.namespaceURI, 'TimerTM')
+        for (const n of ['Address', 'Index', 'Preset', 'Base']) el.appendChild(doc.createElementNS(timersEl.namespaceURI, n))
+        setChild(doc, el, 'Address', t.address)
+        setChild(doc, el, 'Index', String(idx))
+        timersEl.insertBefore(el, Array.from(timersEl.children).find(c => +txt(c, 'Index') > idx) ?? null)
+      }
+      setChild(doc, el, 'Preset', String(Math.max(0, Math.min(65535, Math.round(t.preset)))))
+      setChild(doc, el, 'Base', TIMER_BASE[t.base])
+      if (!TIMER_BASE_OK.has(t.base)) warnings.push(`${t.address}: zaman tabanı ${t.base} ("${TIMER_BASE[t.base]}") ME Basic'te henüz doğrulanmadı`)
+      if (t.type !== 'TON') { setChild(doc, el, 'Type', t.type); warnings.push(`${t.address}: ${t.type} tipi dosyaya "Type" olarak yazıldı, doğrulanmadı`) }
+      else kid(el, 'Type')?.remove()
+      if (!t.preset) warnings.push(`${t.address}: ön ayar (Preset) 0`)
+    }
+  }
 
   // --- Semboller ---
   // Donanım (G/Ç) öğeleri: <Address> kardeşine Symbol/Comment yazılır (boşsa ME Basic hiç yazmaz, Index'ten sonra eklenir)

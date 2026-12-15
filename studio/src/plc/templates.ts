@@ -1,5 +1,5 @@
 // Hazır fonksiyon şablonları: her şablon TM221 (IL basamakları) ve TM241 (ST) kodu üretir.
-import type { DataType, PlcFamily } from '../model/types'
+import type { DataType, PlcFamily, TimerCfg } from '../model/types'
 
 export interface TplParam {
   key: string
@@ -16,6 +16,8 @@ export interface TplResult {
   stDecl: string[]
   /** gereken tagler: anahtar -> veri tipi */
   notes: string[]
+  /** TM221 zamanlayıcı yapılandırması (ME Basic Timers bölümüne yazılır) */
+  timers?: TimerCfg[]
 }
 
 export interface Template {
@@ -54,10 +56,12 @@ export const TEMPLATES: Template[] = [
       { key: 'sec', label: 'Süre (sn)', dataType: 'INT', def: '5', kind: 'number' },
     ],
     build: (p, _f, i) => ({
-      rungs: [{ name: `Zamanlayıcı ${i}`, comment: `%TM${i}: TON, zaman tabanı 100 ms olarak ayarlayın (Yapılandırma > Zamanlayıcılar)`, il: L(`BLK   %TM${i}`, `LD    ${p.in}`, `IN`, `OUT_BLK`, `LD    Q`, `ST    ${p.out}`, `END_BLK`) },
-        { name: `Ön ayar ${i}`, comment: `Süre = ${p.sec} sn (100 ms taban)`, il: L(`LD    1`, `[ %TM${i}.P := ${Math.round(+p.sec * 10)} ]`) }],
+      rungs: [{ name: `Zamanlayıcı ${i}`, comment: `%TM${i}: TON, ${p.sec} sn`, il: L(`BLK   %TM${i}`, `LD    ${p.in}`, `IN`, `OUT_BLK`, `LD    Q`, `ST    ${p.out}`, `END_BLK`) }],
+      timers: [Number.isInteger(+p.sec)
+        ? { address: `%TM${i}`, type: 'TON', base: '1s', preset: +p.sec }
+        : { address: `%TM${i}`, type: 'TON', base: '100ms', preset: Math.round(+p.sec * 10) }],
       st: L(`tonGecikme${i}(IN := ${p.in}, PT := T#${p.sec}S);`, `${p.out} := tonGecikme${i}.Q;`),
-      stDecl: [`tonGecikme${i} : TON;`], notes: [`TM221: %TM${i} zaman tabanını 100 ms yapın`],
+      stDecl: [`tonGecikme${i} : TON;`], notes: Number.isInteger(+p.sec) ? [] : ['Kesirli süre 100 ms taban ile yazılır (ME Basic adı doğrulanmadı); tam saniye önerilir'],
     }),
   },
   {
