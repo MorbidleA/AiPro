@@ -108,9 +108,11 @@ export const TEMPLATES: Template[] = [
       { key: 'run', label: 'Çalışıyor biti', dataType: 'BOOL', def: 'MOTOR' },
       { key: 'min', label: 'Dakika', dataType: 'INT', def: 'CALISMA_DK' },
       { key: 'hr', label: 'Saat', dataType: 'INT', def: 'CALISMA_SAAT' },
+      { key: 'prev', label: 'Önceki %S7 (kenar biti)', dataType: 'BOOL', def: 'DK_ONCEKI' },
     ],
     build: (p) => ({
-      rungs: [{ name: 'Dakika', comment: '%S7 = 1 dk sistem saati, yükselen kenar', il: L(`LD    ${p.run}`, `ANDR  %S7`, `[ ${p.min} := ${p.min} + 1 ]`) },
+      rungs: [{ name: 'Dakika', comment: '%S7 = 1 dk sistem saati; kenar, önceki değer bitiyle (ME Basic kenarı sadece %I/%M\'de kabul eder)', il: L(`LD    %S7`, `ANDN  ${p.prev}`, `AND   ${p.run}`, `[ ${p.min} := ${p.min} + 1 ]`) },
+        { name: 'Önceki %S7', comment: '', il: L(`LD    %S7`, `ST    ${p.prev}`) },
         { name: 'Saat', comment: '', il: L(`LD    [ ${p.min} >= 60 ]`, `[ ${p.hr} := ${p.hr} + 1 ]`) },
         { name: 'Dakika sıfırla', comment: '', il: L(`LD    [ ${p.min} >= 60 ]`, `[ ${p.min} := 0 ]`) }],
       st: L(`hourTmr(IN := ${p.run} AND NOT hourTmr.Q, PT := T#60S);`, `IF hourTmr.Q THEN`, `\t${p.min} := ${p.min} + 1;`, `\tIF ${p.min} >= 60 THEN ${p.min} := 0; ${p.hr} := ${p.hr} + 1; END_IF`, `END_IF`),

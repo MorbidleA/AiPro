@@ -206,9 +206,9 @@
           },
           {
             "id": "r_mxojnqyc19nb5b",
-            "il": "LDR   MOTOR1\n[ MOTOR_SAYAC := MOTOR_SAYAC + 1 ]",
+            "il": "LDR   MOTOR1_RUN\n[ MOTOR_SAYAC := MOTOR_SAYAC + 1 ]",
             "name": "Sayaç",
-            "comment": "Her çalışmada say"
+            "comment": "Her çalışmada say (kenar %M2 üzerinde)"
           },
           {
             "id": "r_mxojnqyc1aune5",

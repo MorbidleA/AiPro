@@ -1,6 +1,7 @@
 // Machine Expert Basic (.smbp) içe / dışa aktarma.
 // .smbp düz XML'dir (ProjectDescriptor). En güvenilir yol: kullanıcının Machine Expert Basic'te
 // oluşturduğu (donanımı ayarlanmış) boş projeyi ŞABLON olarak almak ve sadece programı + sembolleri yamalamak.
+import { ilToLadder, ladderXml } from './ladder'
 import type { DataType, PlcProject, Pou, Rung, Tag } from '../model/types'
 import { newRung, newTag, uid } from '../model/defaults'
 import { buildIoList } from '../model/addressing'
@@ -189,10 +190,21 @@ function patchTemplate(plc: PlcProject): SmbpExport {
         re.replaceChild(imported, lad)
         lad = imported
       }
+      const ilLines = normalizeIl(r.il, plc.tags)
+      // Değişmemiş içe aktarılmış basamak değilse: IL'den LD ızgarası üret (çizilemiyorsa IL kalır)
+      const gen = keepLadder ? null : ilToLadder(ilLines)
+      if (gen) {
+        const frag = new DOMParser().parseFromString(ladderXml(gen, '', '\n'), 'application/xml').documentElement
+        const imported = doc.importNode(frag, true) as Element
+        re.replaceChild(imported, lad)
+        lad = imported
+      }
+      if (ilLines.some(l => /^(LD|AND|OR)[RF]\s+%(?![IM])/i.test(l))) warnings.push(`"${p.name}" / ${r.name || 'basamak'}: ME Basic yükselen/düşen kenarı sadece %I ve %M için kabul eder (%Q yerine durum bitini %M'ye yazıp onu kullanın)`)
+      if (!gen && !keepLadder && r.il.trim()) warnings.push(`"${p.name}" / ${r.name || 'basamak'}: merdivene çevrilemedi, IL olarak yazıldı`)
       let ilEl = kid(re, 'InstructionLines')
       if (!ilEl) { ilEl = doc.createElementNS(pe.namespaceURI, 'InstructionLines'); re.appendChild(ilEl) }
       while (ilEl.firstChild) ilEl.removeChild(ilEl.firstChild)
-      for (const line of normalizeIl(r.il, plc.tags)) {
+      for (const line of ilLines) {
         const le = protoLine ? protoLine.cloneNode(true) as Element : doc.createElementNS(pe.namespaceURI, 'InstructionLineEntity')
         setChild(doc, le, 'InstructionLine', line)
         if (!kid(le, 'Comment')) le.appendChild(doc.createElementNS(pe.namespaceURI, 'Comment'))
@@ -201,7 +213,7 @@ function patchTemplate(plc: PlcProject): SmbpExport {
       }
       setChild(doc, re, 'Name', r.name)
       setChild(doc, re, 'MainComment', r.comment)
-      setChild(doc, re, 'IsLadderSelected', keepLadder && r.native!.ladderSelected ? 'true' : 'false')
+      setChild(doc, re, 'IsLadderSelected', gen || (keepLadder && r.native!.ladderSelected) ? 'true' : 'false')
       rungsEl.appendChild(re)
     }
     container.appendChild(pe)

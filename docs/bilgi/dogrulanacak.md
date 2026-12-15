@@ -6,7 +6,7 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 - [ ] Sadece IL içeren basamaklar (boş `LadderElements`) ME Basic'te merdivene dönüştürülebiliyor mu?
 - [x] Bellek sembolleri kapsayıcısı: `MemoryBits/MemoryBit`, `MemoryWords/MemoryWord` (gerçek dosya)
 - [ ] `MemoryDoubleWord` / `MemoryFloat` öğe adları (kapsayıcı adlarından çıkarıldı, örnekle teyit)
-- [ ] Kontak, paralel kol, S/R bobin, karşılaştırma bloğu `LadderEntity` ElementType adları (örnek basamak gerekli)
+- [x] Kontak, paralel kol, S/R bobin, karşılaştırma/işlem bloğu, zamanlayıcı `LadderEntity` adları
 - [ ] ME Basic sembol listesi CSV içe aktarma sütun düzeni.
 - [x] Vijeo Basic Değişken Düzenleyici sütunları (ekran görüntüsünden)
 - [ ] Vijeo Basic CSV içe aktarma dosyası birebir aynı mı (gerçek dışa aktarım örneği)
@@ -19,4 +19,7 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 `ornekler/Ornek_TM221CE40T.smbp` açılmadı. Sebebi ayırmak için `ornekler/teshis/` altındaki dosyaların her biri şablona tek bir değişiklik ekler:
 1 IP · 2 Modbus sunucu · 3 G/Ç sembolü · 4 %M sembolü · 5 basit IL basamağı · 6 Türkçe basamak adı · 7 karşılaştırma/işlem bloğu · 8 S/R · 9 POU adı.
 - [x] 1. set: 9 dosyanın hepsi tek başına açıldı (2'de Modbus mapping yapılandırma hatası → düzeltildi). Kullanıcı ladder (LD) istiyor.
-- [ ] 2. set (`ornekler/teshis2/`): tam örnek hangi parçası yüzünden açılmıyor
+- [x] 2. set: hiçbiri açılma hatası vermedi → asıl sebep Modbus mapping'in açılmasıydı (düzeltildi). LDR %Q0.0 geçersiz.
+- [ ] Ortak koşuldan birden çok bobin (dikey dağıtım, sütun 12) ME Basic'te doğru açılıyor mu, IL'i MPS/MPP'ye çeviriyor mu?
+- [ ] `FallingEdge`, `NegatedCoil` adları (şimdilik bu basamaklar IL kalır)
+- [ ] Zamanlayıcı/sayaç bloklarını Studio'dan üretmek

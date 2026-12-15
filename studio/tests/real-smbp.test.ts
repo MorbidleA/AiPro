@@ -83,8 +83,8 @@ describe('gerçek .smbp şablonu', () => {
     expect(rungs.length).toBe(2)
     expect(rungs[0].getElementsByTagName('LadderEntity').length).toBe(15)
     expect(rungs[0].getElementsByTagName('IsLadderSelected')[0].textContent).toBe('true')
-    expect(rungs[1].getElementsByTagName('LadderEntity').length).toBe(0)
-    expect(rungs[1].getElementsByTagName('IsLadderSelected')[0].textContent).toBe('false')
+    expect(rungs[1].getElementsByTagName('LadderEntity').length).toBe(16)
+    expect(rungs[1].getElementsByTagName('IsLadderSelected')[0].textContent).toBe('true')
     expect(Array.from(rungs[1].getElementsByTagName('InstructionLine')).map(e => e.textContent)).toEqual(['LD    %I0.0', 'OR    %M10', 'ST    %Q2.3'])
     // geri okuma
     const back = importSmbp(ex.xml)

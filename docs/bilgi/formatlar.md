@@ -9,6 +9,17 @@ Düz XML, kök `ProjectDescriptor`. Studio'nun kullandığı öğeler:
 Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `LadderElements` boş); ME Basic merdivene geçişi kendisi yapar.
 İçe aktarılan basamağın IL'i değişmediyse orijinal `LadderElements` ve `IsLadderSelected` aynen geri yazılır.
 
+### LD (merdiven) ızgarası — kullanıcının LD örneğinden (tests/fixtures/TM221CE40T_ld_ornek.smbp)
+- 15 sütun (0..14). Bobin türleri 14. sütunda: `Coil`, `SetCoil`, `ResetCoil`. İşlem bloğu `Operation` 13. sütunda, 2 hücre, alt öğe `OperationExpression` (`%MW102 := %MW102 + 1`).
+- Kontaklar: `NormalContact`, `NegatedContact`, `RisingEdge` (alt öğeler: ElementType, Descriptor, Comment, Symbol, Row, Column, ChosenConnection).
+- `Comparison` 2 hücre, alt öğe `ComparisonExpression` (`%MW100 &gt; %MW101`, köşeli parantezsiz); örnekte önünde bir `Line` var (sütun 1).
+- Boşluklar `Line` (sadece ElementType, Row, Column, ChosenConnection). Dikey geçiş hücresi `VerticalLine`.
+- `ChosenConnection` bayrakları Up, Down, Left, Right sırasıyla. Dikey bağlantı hücrenin sağ kenarında: üstte Down, altta Up. Dalın sağa devamı yoksa Right yazılmaz (OR'un alt kontağı `Up, Left`).
+- Zamanlayıcı: `Timer` öğesi (Descriptor %TM0, sütun 2, 2 hücre), IL `BLK %TM0 / LD … / IN / OUT_BLK / LD Q / ST … / END_BLK`; ayarı `SoftwareConfiguration/Timers/TimerTM` (Address, Index, Preset, Base=OneSecond).
+- Çıkış dalları (paralel bobinler) ME Basic'te IL'de `MPS / MPP` ile yazılıyor (`LD 1`, `MPS`, `AND`, `S`, `MPP`, `AND`, `R`).
+- ME Basic yükselen kenarı %Q üzerinde kabul etmiyor: "The instruction LDR %Q0.0 is invalid".
+- Studio: `src/plc/ladder.ts` IL'den bu ızgarayı üretir; kullanıcının 7 basamağı birebir aynı çıkar (tests/ladder.test.ts).
+
 ### Gerçek dosyadan öğrenilenler (TM221CE40T + TM3DI16/G + TM3DQ16T/G + TM3AI4/G)
 - UTF-8 BOM, CRLF, 2 boşluk girinti, boş öğe `<X />` (.NET XmlSerializer çıktısı) → `writeDotNetXml`.
 - `LadderEntity`: `ElementType` (Coil, Line…), `Descriptor`, `Comment`, `Symbol`, `Row`, `Column` (0..14 → bobin 14. sütunda), `ChosenConnection` ("Left, Right").
