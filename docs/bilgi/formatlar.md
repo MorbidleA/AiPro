@@ -55,4 +55,19 @@ Dışa aktarımda basamaklar IL olarak yazılır (`IsLadderSelected=false`, `Lad
 - Kullanıcı değişkenleri ardışık kayıtlar: `DA 50 ED 1C` + int32 kayıt no (0x1C, 0x1D…) + int32 sınıf 0x0FA5 + `EF EF EF EF` + int32 (özellik sayısı + 1) + özellikler + 8 sıfır bayt. Liste `DA 50 ED 1C DA 50 ED 1C` ile biter.
 - Özellik = int32 kimlik, int32 tür, değer. Türler: 1/3/6/7/0x0E/0x0F/0x10 = int32, 4 = metin (int32 karakter sayısı + UTF-16, sonlandırıcısız), 5 = double, 0x14 = int dizisi (sayı + int32'ler).
 - Görülen kimlikler: 0x01/0x02 veri tipi kodu (INT 8, Integer 7, DINT 0x0A, REAL 2; BOOL'da 0x01 yok, 0x02=8), 0x04 (tür 0x10) NameServer'daki ad numarası (0x43…), 0x08 başlangıç değeri, 0x2B cihaz adresi (`%M0`, `%MW0`, `%MW1`, `%MF2`, `%MD10`), 0x2F (0x0E, 0), 0x30 (0x0F, 1) yalnız DINT'te, 0x15–0x25 ve 0x37–0x3A REAL ölçek/limit double'ları (0..100), 0x4F [0x56, 7, 1] (tarama grubu?), 0x64 (tür 6) sıradaki nesne no (0x2F, 0x30…).
-- Değişken eklenince akışın 163–957 arası (sistem değişkeni dizini/hash tablosu gibi) ve NameServer, LangManagerData da değişiyor; akış büyüdüğü için OLE dosyasının yeniden kurulması gerekir. → Yazma henüz yok.
+- Liste yapısı: önce sistem değişkeni grupları (kayıt no 1…0x1B), gruplar arasında `DA DA`; kullanıcı değişkenleri son gruba eklenir. Listenin sonu: `DA 50 ED 1C DA 50 ED 1C` + int32 **sıradaki kayıt no** + hemen ardından yine `DA DA` (sonraki bölüm, sınıf 0x0FA9).
+- `FF FF FF FF <kayıt no> 01 00 00 00 A5 0F 00 00 EF EF EF EF` (akışın başlarında): son oluşturulan değişkenin kayıt no'su.
+- Akışın 163–957 arası tip sözlüğüdür (karma sırası değişebilir, içerik aynı).
+- 0x64 = LangManagerData'daki metin kaydı no'su (değişken açıklaması).
+
+### NameServer
+- Ağaç yapısı; değişken kapsamı (sistem `_CurPanelID` vb. dahil): u16 adet + { int32 ad no, int32 bayt uzunluğu (\0 dahil), UTF-16 ad\0 } (karma sırası). Akışın son int32'si sayaç (her zaman "sıradaki" değil → Studio en büyük no + 1 kullanır).
+
+### LangManagerData (Targets/Target 1/Component 1/LangManager)
+- Ofset 20: int32 sıradaki metin no. Dil adı ("Language1", ofset 105 bayt uzunluğu) bittikten 6 bayt sonra: int32 toplam metin sayısı; ardından int32 43 (karma tablosu boyu).
+- Kayıt: int32 metin no + `02 00 00 00 00 00 00 00 01 04 00 00 00` + 8 sıfır + Arial yazı tipi kaydı + `04 00 00 00` (boş metin = 70 bayt). Sıra: (no mod 43)·12 mod 43, sonra no.
+
+### Studio'nun değişken yazması (`addVariables`, `OleFile.rebuild`) — doğrulandı (test)
+- BOOL→%M, INT→%MW, DINT→%MD, REAL→%MF; UINT/WORD INT olarak, UDINT/DWORD DINT olarak yazılır. %I/%Q ve bit adresleri atlanır (CSV).
+- Boş şablona INT/REAL/DINT eklendiğinde kayıtlar, Vijeo'nun yazdığıyla kimlikler hariç bayt bayt aynı; metin kayıtları ve sıraları aynı.
+- OLE yeniden kurulurken dizin girdileri (ad, CLSID, ağaç, zaman) korunur; sadece başlangıç sektörü/boyut değişir.

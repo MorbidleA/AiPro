@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "build:runtime": "vite build -c vite.runtime.config.ts",
     "dev:runtime": "vite -c vite.runtime.config.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:tek": "vite build -c vite.single.config.ts"
   },
   "dependencies": {
     "jszip": "^3.10.2",
@@ -26,6 +27,7 @@
     "oxlint": "^1.97.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.3",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   }
 }

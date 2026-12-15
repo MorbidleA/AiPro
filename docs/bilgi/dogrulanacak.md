@@ -11,7 +11,8 @@ Bu maddeler ilgili yazılım elde olmadan yazıldı; gerçek dosyalarla teyit ed
 - [x] Vijeo Basic Değişken Düzenleyici sütunları (ekran görüntüsünden)
 - [ ] Vijeo Basic CSV içe aktarma dosyası birebir aynı mı (gerçek dışa aktarım örneği)
 - [x] .vdz ekipman IP/port/Unit ID yerinde yamalama
-- [ ] .vdz içine değişken/ekran yazmak (TagDatabase, GraphicalObject ikili; çok değişkenli/nesneli örnek gerekli)
+- [x] .vdz içine değişken yazmak (BOOL/INT/DINT/REAL, Modbus ekipmanı) — Vijeo'da açılış testi: ornekler/Ornek_HMI_degiskenli.vdz
+- [ ] .vdz içine ekran nesnesi yazmak (GraphicalObject ikili; nesneli örnek gerekli)
 - [ ] TM241 + Vijeo Designer SoMachine Network ekipman/sembol ayrıntıları
 - [ ] HMI model çözünürlükleri (katalogla).
 

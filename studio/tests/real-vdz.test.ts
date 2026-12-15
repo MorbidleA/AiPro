@@ -57,3 +57,73 @@ describe('.vdz şablonu ile dışa aktarma', () => {
     expect(info.equipments[0]).toMatchObject({ ip: '192.168.35.150', port: 502, unitId: 1 })
   })
 })
+
+describe('.vdz değişken yazma', () => {
+  const vdz5 = readFileSync(resolve(__dirname, 'fixtures/HMIET6400_5degisken.vdz'))
+  const load = async (b: Uint8Array | Buffer) => new OleFile(await (await JSZip.loadAsync(b)).file('Project.SwxCF')!.async('uint8array'))
+
+  it('yeniden kurma: değişiklik yoksa tüm akışlar aynı kalır', async () => {
+    const a = await load(vdz)
+    const b = new OleFile(a.rebuild(new Map()))
+    expect([...b.streams.keys()].sort()).toEqual([...a.streams.keys()].sort())
+    for (const p of a.streams.keys()) expect(Buffer.from(b.read(p)).equals(Buffer.from(a.read(p))), p).toBe(true)
+  })
+
+  it('kullanıcının elle eklediği değişkenler okunur', async () => {
+    const { listVdzVariables } = await import('../src/hmi/vdz')
+    expect(await listVdzVariables(vdz5)).toEqual([
+      { name: 'BOOL01', address: '%M0' }, { name: 'INT01', address: '%MW0' }, { name: 'Integer01', address: '%MW1' },
+      { name: 'REAL01', address: '%MF2' }, { name: 'DINT01', address: '%MD10' },
+    ])
+  })
+
+  it('boş şablona eklenen değişkenler Vijeo\'nun yazdığıyla aynı kayıtları üretir', async () => {
+    const { listVdzVariables } = await import('../src/hmi/vdz')
+    const r = await patchVdz(vdz, {
+      ip: '192.168.35.101', port: 502, unitId: 255,
+      variables: [
+        { name: 'INT01', type: 'INT', address: '%MW0' }, { name: 'REAL01', type: 'REAL', address: '%MF2' },
+        { name: 'DINT01', type: 'DINT', address: '%MD10' }, { name: 'BOOL01', type: 'BOOL', address: '%M1' },
+        { name: 'X', type: 'BOOL', address: '%I0.0' },
+      ],
+    })
+    expect(r.added).toEqual(['INT01', 'REAL01', 'DINT01'])
+    expect(r.warnings).toHaveLength(2)
+    expect(await listVdzVariables(r.data)).toEqual([
+      { name: 'BOOL01', address: '%M0' }, { name: 'INT01', address: '%MW0' }, { name: 'REAL01', address: '%MF2' }, { name: 'DINT01', address: '%MD10' },
+    ])
+    const mine = await load(r.data), user = await load(vdz5), orig = await load(vdz)
+    // değişmeyen akışlar
+    const changed = [...orig.streams.keys()].filter(p => !Buffer.from(orig.read(p)).equals(Buffer.from(mine.read(p)))).sort()
+    expect(changed).toEqual(['Services/NameServer', 'Services/TagDatabase', 'Targets/Target 1/Component 1/LangManager/LangManagerData'])
+    // kayıtlar: kimlikler (kayıt no, ad no, metin no) hariç Vijeo çıktısıyla bayt bayt aynı
+    const recs = (b: Uint8Array) => {
+      const s = Buffer.from(b).toString('hex')
+      return s.split('da50ed1c').filter(x => x.slice(8, 24) === 'a50f0000efefefef' && x.includes('2b00000004000000')).map(x => x.slice(8)
+        .replace(/0400000010000000(.{8})/, '0400000010000000ID').replace(/6400000006000000(.{8})/, '6400000006000000ID'))
+    }
+    const u = recs(user.read('Services/TagDatabase')), m = recs(mine.read('Services/TagDatabase'))
+    expect(m[1]).toBe(u[1]) // INT
+    expect(m[2]).toBe(u[3]) // REAL
+    expect(m[3]).toBe(u[4]) // DINT
+    // metin tablosu: 3 yeni boş kayıt, sayaç ve sıradaki no
+    const lu = user.read('Targets/Target 1/Component 1/LangManager/LangManagerData')
+    const lm = mine.read('Targets/Target 1/Component 1/LangManager/LangManagerData')
+    const lo = orig.read('Targets/Target 1/Component 1/LangManager/LangManagerData')
+    expect(lm.length).toBe(lo.length + 3 * 70)
+    expect(lu.length).toBe(lo.length + 4 * 70)
+    // Vijeo'nun 0x31 (REAL01) için yazdığı kayıt, bizim 0x31 kaydımızla aynı
+    const blk = (b: Uint8Array, key: number) => { const h = Buffer.from(b).toString('hex'); const i = h.indexOf(Buffer.from([key, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 4]).toString('hex')); return h.slice(i, i + 140) }
+    expect(blk(lm, 0x31)).toBe(blk(lu, 0x31))
+    expect(blk(lm, 0x31)).toHaveLength(140)
+    const keys = (b: Uint8Array) => { const h = Buffer.from(b); const out: number[] = []; const sig = Buffer.from('020000000000000001040000', 'hex'); for (let i = 4; i + 12 <= h.length; i++) if (h.subarray(i, i + 12).equals(sig)) out.push(h.readInt32LE(i - 4)); return out }
+    expect(keys(lu)).toHaveLength(36)
+    expect(keys(lm)).toEqual(keys(lu).filter(k => k !== 0x33))
+    const dv = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset)
+    expect(dv(lm).getInt32(20, true)).toBe(0x33)
+    expect(dv(lm).getInt32(135, true)).toBe(dv(lo).getInt32(135, true) + 3)
+    // TagDatabase başlık uzunluğu
+    const t = mine.read('Services/TagDatabase')
+    expect(dv(t).getInt32(4, true)).toBe(t.length - 9)
+  })
+})

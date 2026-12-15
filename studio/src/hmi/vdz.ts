@@ -89,32 +89,270 @@ export async function readVdz(data: ArrayBuffer | Uint8Array): Promise<VdzInfo> 
   return { model, targetType, equipments, variablesHint }
 }
 
+export type VdzVarType = 'BOOL' | 'INT' | 'DINT' | 'REAL'
+
+export interface VdzVariable {
+  name: string
+  type: VdzVarType
+  /** Modbus ekipman adresi: %M0, %MW10, %MD20, %MF30 */
+  address: string
+}
+
 export interface VdzPatch {
   ip: string
   port: number
   unitId: number
+  /** Eklenecek dış (External) değişkenler; şablondaki ilk Modbus ekipmanına bağlanır */
+  variables?: VdzVariable[]
 }
 
-/** Şablon .vdz'deki Modbus ekipmanlarının IP / port / Unit ID'sini değiştirir. OLE dosyası yerinde yamalanır. */
-export async function patchVdz(data: ArrayBuffer | Uint8Array, patch: VdzPatch): Promise<{ data: Uint8Array; changed: number }> {
+export interface VdzPatchResult {
+  data: Uint8Array
+  changed: number
+  added: string[]
+  warnings: string[]
+}
+
+// ---------- ikili yardımcılar ----------
+const i32 = (b: Uint8Array, o: number) => new DataView(b.buffer, b.byteOffset, b.byteLength).getInt32(o, true)
+const setI32 = (b: Uint8Array, o: number, v: number) => new DataView(b.buffer, b.byteOffset, b.byteLength).setInt32(o, v, true)
+const hex = (h: string) => Uint8Array.from(h.replace(/\s+/g, '').match(/../g)!.map(x => parseInt(x, 16)))
+function indexOf(b: Uint8Array, pat: Uint8Array, from = 0): number {
+  outer: for (let i = from; i <= b.length - pat.length; i++) {
+    for (let j = 0; j < pat.length; j++) if (b[i + j] !== pat[j]) continue outer
+    return i
+  }
+  return -1
+}
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0))
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.length }
+  return out
+}
+class W {
+  private parts: number[] = []
+  i32(v: number) { this.parts.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >>> 24) & 0xff); return this }
+  f64(v: number) { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); this.parts.push(...b); return this }
+  u16s(s: string) { for (const c of s) { const k = c.charCodeAt(0); this.parts.push(k & 0xff, k >> 8) } return this }
+  bytes(b: Uint8Array) { this.parts.push(...b); return this }
+  get out() { return Uint8Array.from(this.parts) }
+}
+
+// ---------- Services/NameServer: isim -> kimlik tablosu ----------
+// Değişkenlerin kapsamı: u16 adet + { int32 kimlik, int32 bayt uzunluğu, UTF-16 ad + \0 }. Akışın son int32'si = sıradaki kimlik.
+function nameScope(ns: Uint8Array) {
+  for (let p = 0; p + 2 < ns.length; p++) {
+    const c = ns[p] | (ns[p + 1] << 8)
+    if (c < 1 || c > 5000) continue
+    let o = p + 2, ok = true
+    const names: string[] = []
+    for (let k = 0; k < c; k++) {
+      if (o + 8 > ns.length) { ok = false; break }
+      const len = i32(ns, o + 4)
+      if (len < 4 || len > 512 || len % 2 || o + 8 + len > ns.length || ns[o + 8 + len - 2] || ns[o + 8 + len - 1]) { ok = false; break }
+      names.push(u16(ns, o + 8, len - 2))
+      o += 8 + len
+    }
+    if (ok && names.includes('_CurPanelID')) {
+      let q = p + 2, maxId = 0
+      for (let k = 0; k < c; k++) { maxId = Math.max(maxId, i32(ns, q)); q += 8 + i32(ns, q + 4) }
+      return { countAt: p, end: o, names, maxId }
+    }
+  }
+  return null
+}
+
+// ---------- LangManagerData: metin kayıtları (her değişkenin boş açıklama metni) ----------
+const LANG_ENTRY_TAIL = hex('02000000 00000000 01 04000000 00000000 00000000 edffffff 90010000 0c000000 41007200690061006c000000 0d000000 08000000 0a000000 00 edffffff 04000000')
+const LANG_SIG = hex('02000000 00000000 01 04000000')
+const langRank = (k: number) => ((k % 43) * 12) % 43 // kayıt sırası (MFC karma tablosu, 43 kova) — gözlenen düzen
+
+// ---------- Services/TagDatabase ----------
+const REC = hex('da50ed1c')
+const REC_END = hex('da50ed1c da50ed1c')
+const CLS_VAR = hex('a50f0000 efefefef')
+
+function varRecord(rid: number, v: VdzVariable, nameId: number, langId: number, link: number[]): Uint8Array {
+  const props: [number, number, (w: W) => void][] = []
+  const int = (id: number, t: number, val: number) => props.push([id, t, w => w.i32(val)])
+  const dbl = (id: number, val: number) => props.push([id, 5, w => w.f64(val)])
+  const code = { BOOL: 1, INT: 8, DINT: 10, REAL: 2 }[v.type]
+  if (v.type !== 'BOOL') int(0x01, 1, code)
+  int(0x02, 1, v.type === 'BOOL' ? 8 : code)
+  int(0x04, 0x10, nameId)
+  if (v.type === 'REAL') {
+    dbl(0x08, 0)
+    for (const id of [0x15, 0x16, 0x18, 0x1a, 0x1c, 0x1e, 0x20, 0x21, 0x23, 0x25]) dbl(id, 0)
+  } else if (v.type !== 'BOOL') int(0x08, 3, 0)
+  props.push([0x2b, 4, w => w.i32(v.address.length).u16s(v.address)])
+  if (v.type === 'BOOL' || v.type === 'INT' || v.type === 'DINT') int(0x2f, 0x0e, 0)
+  if (v.type === 'DINT') int(0x30, 0x0f, 1)
+  if (v.type === 'REAL') { dbl(0x37, 0); dbl(0x38, 100); dbl(0x39, 0); dbl(0x3a, 100) }
+  props.push([0x4f, 0x14, w => { w.i32(link.length); link.forEach(x => w.i32(x)) }])
+  int(0x64, 6, langId)
+  const w = new W().bytes(REC).i32(rid).bytes(CLS_VAR).i32(props.length + 1)
+  for (const [id, t, f] of props) { w.i32(id).i32(t); f(w) }
+  return w.i32(0).i32(0).out
+}
+
+function findRecEnd(tag: Uint8Array): number {
+  for (let o = indexOf(tag, REC_END); o >= 0; o = indexOf(tag, REC_END, o + 1)) if (indexOf(tag.subarray(o + 12, o + 20), REC_END) === 0) return o
+  return -1
+}
+
+/** Dış (adresli) değişken kayıtları: DA50ED1C <kayıt no> A50F0000 EFEFEFEF ... ve 0x2B adres özelliği */
+function varRecords(tag: Uint8Array): { rid: number; rec: Uint8Array; address: string; nameId: number }[] {
+  const end = findRecEnd(tag)
+  const out: { rid: number; rec: Uint8Array; address: string; nameId: number }[] = []
+  for (let o = indexOf(tag, REC); o >= 0 && o < end; o = indexOf(tag, REC, o + 4)) {
+    if (indexOf(tag.subarray(o + 8, o + 16), CLS_VAR) !== 0) continue
+    const next = indexOf(tag, REC, o + 4)
+    const rec = tag.subarray(o, next < 0 ? end : Math.min(next, end))
+    const a = indexOf(rec, hex('2b000000 04000000')), n = indexOf(rec, hex('04000000 10000000'))
+    if (a < 0 || n < 0) continue
+    out.push({ rid: i32(rec, 4), rec, address: u16(rec, a + 12, i32(rec, a + 8) * 2), nameId: i32(rec, n + 8) })
+  }
+  return out
+}
+
+/** Var olan değişken kayıtlarından 0x4F (ekipman/tarama grubu bağı) değerini okur */
+function readLink(rec: Uint8Array): number[] | null {
+  const o = indexOf(rec, hex('4f000000 14000000'))
+  if (o < 0) return null
+  const n = i32(rec, o + 8)
+  if (n < 1 || n > 16) return null
+  return Array.from({ length: n }, (_, k) => i32(rec, o + 12 + k * 4))
+}
+
+const ADDR_RE: Record<VdzVarType, RegExp> = { BOOL: /^%M\d+$/, INT: /^%MW\d+$/, DINT: /^%MD\d+$/, REAL: /^%MF\d+$/ }
+
+function addVariables(ole: OleFile, vars: VdzVariable[], updates: Map<string, Uint8Array>, warnings: string[]): string[] {
+  const P_NS = 'Services/NameServer', P_TAG = 'Services/TagDatabase'
+  const P_LANG = [...ole.streams.keys()].find(p => /\/LangManager\/LangManagerData$/.test(p))
+  if (!ole.streams.has(P_NS) || !ole.streams.has(P_TAG) || !P_LANG) { warnings.push('HMI: .vdz içinde değişken tabloları bulunamadı'); return [] }
+  let ns = ole.read(P_NS), tag = ole.read(P_TAG), lang = ole.read(P_LANG)
+
+  const scope = nameScope(ns)
+  // Kayıt listesi: [sistem değişkeni grupları] ... son grup sonunda "DA DA <sıradaki kayıt no> DA DA" (ardından sonraki bölüm)
+  const recEnd = findRecEnd(tag)
+  if (!scope || recEnd < 0) {
+    warnings.push('HMI: .vdz değişken tablosu çözülemedi; değişkenleri CSV ile içe aktarın')
+    return []
+  }
+  const recStart = (() => { for (let o = indexOf(tag, REC); o >= 0 && o < recEnd; o = indexOf(tag, REC, o + 1)) if (indexOf(tag.subarray(o + 8, o + 16), CLS_VAR) === 0) return o; return recEnd })()
+  const link = varRecords(tag).map(r => readLink(r.rec)).filter(Boolean).pop() ?? [86, 7, 1]
+  // metin kayıtları
+  const langStarts: { key: number; at: number }[] = []
+  for (let o = indexOf(lang, LANG_SIG); o >= 0; o = indexOf(lang, LANG_SIG, o + 1)) langStarts.push({ key: i32(lang, o - 4), at: o - 4 })
+  const nameLen = i32(lang, 105)
+  const cntAt = 109 + nameLen + 6
+  if (!langStarts.length || nameLen < 2 || nameLen > 200 || cntAt + 4 > lang.length || i32(lang, 20) <= i32(lang, cntAt)) {
+    warnings.push('HMI: .vdz metin tablosu çözülemedi; değişkenleri CSV ile içe aktarın')
+    return []
+  }
+
+  const existing = new Set(scope.names.map(n => n.toLowerCase()))
+  const ok: VdzVariable[] = []
+  for (const v of vars) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(v.name)) warnings.push(`HMI: "${v.name}" Vijeo değişken adı olarak geçersiz, atlandı`)
+    else if (existing.has(v.name.toLowerCase())) warnings.push(`HMI: "${v.name}" şablonda zaten var, atlandı`)
+    else if (!ADDR_RE[v.type].test(v.address)) warnings.push(`HMI: "${v.name}" (${v.type}) adresi ${v.address} Modbus ekipmanında desteklenmiyor, atlandı`)
+    else { ok.push(v); existing.add(v.name.toLowerCase()) }
+  }
+  if (!ok.length) return []
+
+  // akış sonundaki sayaç her zaman "sıradaki" değil (gözlenen: son kullanılan); çakışmayı önle
+  let nameId = Math.max(i32(ns, ns.length - 4), scope.maxId + 1)
+  let rid = i32(tag, recEnd + 8)
+  let langId = i32(lang, 20)
+  const nsAdd: Uint8Array[] = [], recs: Uint8Array[] = [], langAdd: { key: number; b: Uint8Array }[] = []
+  for (const v of ok) {
+    const nm = v.name + '\0'
+    nsAdd.push(new W().i32(nameId).i32(nm.length * 2).u16s(nm).out)
+    recs.push(varRecord(rid, v, nameId, langId, link))
+    const lb = new Uint8Array(4 + LANG_ENTRY_TAIL.length); setI32(lb, 0, langId); lb.set(LANG_ENTRY_TAIL, 4)
+    langAdd.push({ key: langId, b: lb })
+    nameId++; rid++; langId++
+  }
+  // NameServer
+  const nc = ns[scope.countAt] | (ns[scope.countAt + 1] << 8)
+  ns = concat([ns.slice(0, scope.end), ...nsAdd, ns.slice(scope.end)])
+  ns[scope.countAt] = (nc + ok.length) & 0xff; ns[scope.countAt + 1] = (nc + ok.length) >> 8
+  setI32(ns, ns.length - 4, nameId)
+  // TagDatabase
+  tag = concat([tag.slice(0, recEnd), ...recs, tag.slice(recEnd)])
+  const endAt = recEnd + recs.reduce((a, r) => a + r.length, 0)
+  setI32(tag, endAt + 8, rid)
+  setI32(tag, 4, tag.length - 9)
+  // "son oluşturulan değişken" göstergesi (varsa): FFFFFFFF <kayıt no> 01000000 A50F0000 EFEFEFEF
+  const proto = indexOf(tag, hex('01000000 a50f0000 efefefef'))
+  if (proto >= 8 && proto < recStart && i32(tag, proto - 8) === -1) setI32(tag, proto - 4, rid - 1)
+  // LangManagerData: karma sırasına göre araya ekle
+  const rank = (k: number) => langRank(k) * 1e6 + k
+  const pieces: Uint8Array[] = []
+  let last = 0
+  const sorted = [...langAdd].sort((a, b) => rank(a.key) - rank(b.key))
+  for (const e of sorted) {
+    const before = langStarts.find(s => rank(s.key) > rank(e.key)) ?? langStarts[langStarts.length - 1]
+    if (before.at > last) { pieces.push(lang.slice(last, before.at)); last = before.at }
+    pieces.push(e.b)
+  }
+  pieces.push(lang.slice(last))
+  lang = concat(pieces)
+  setI32(lang, 20, langId)
+  setI32(lang, cntAt, i32(lang, cntAt) + ok.length)
+
+  updates.set(P_NS, ns); updates.set(P_TAG, tag); updates.set(P_LANG, lang)
+  return ok.map(v => v.name)
+}
+
+/**
+ * Şablon .vdz'yi yamalar: Modbus ekipmanlarının IP / port / Unit ID'si ve (istenirse) yeni değişkenler.
+ * Değişken eklenmezse OLE dosyası yerinde yamalanır; eklenirse akışlar büyüdüğü için yeniden kurulur.
+ */
+export async function patchVdz(data: ArrayBuffer | Uint8Array, patch: VdzPatch): Promise<VdzPatchResult> {
   const { zip, name, ole } = await openVdz(data)
   let changed = 0
+  const warnings: string[] = []
+  const updates = new Map<string, Uint8Array>()
   for (const p of [...ole.streams.keys()].filter(p => /\/ProtocolConfig$/.test(p))) {
     const pr = parseProtocol(ole.read(p))
     if (!pr) continue
     const f = pr.text.split(':')
     if (f.length < 5 || !/^\d+\.\d+\.\d+\.\d+$/.test(f[2])) continue
     f[2] = patch.ip; f[3] = String(patch.port); f[4] = String(patch.unitId)
-    ole.write(p, buildProtocol(pr.version, f.join(':'), pr.rest))
+    updates.set(p, buildProtocol(pr.version, f.join(':'), pr.rest))
     changed++
+  }
+  const added = patch.variables?.length ? addVariables(ole, patch.variables, updates, warnings) : []
+  let swx: Uint8Array
+  if (added.length) swx = ole.rebuild(updates)
+  else {
+    for (const [p, b] of updates) ole.write(p, b)
+    swx = ole.b
   }
   // ZIP'i aynı giriş adları ve sırasıyla yeniden kur (ters bölü yolları korunur)
   const nz = new JSZip()
   for (const [n, f] of Object.entries(zip.files)) {
-    nz.file(n, n === name ? ole.b : await f.async('uint8array'), { date: f.date, dir: f.dir, binary: true })
+    nz.file(n, n === name ? swx : await f.async('uint8array'), { date: f.date, dir: f.dir, binary: true })
   }
   const zdata = await nz.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
-  return { data: zdata, changed }
+  return { data: zdata, changed, added, warnings }
+}
+
+/** .vdz'deki dış değişkenleri listeler (ad, adres) */
+export async function listVdzVariables(data: ArrayBuffer | Uint8Array): Promise<{ name: string; address: string }[]> {
+  const { ole } = await openVdz(data)
+  const ns = ole.read('Services/NameServer'), tag = ole.read('Services/TagDatabase')
+  const ids = new Map<number, string>()
+  const sc = nameScope(ns)
+  if (sc) {
+    let o = sc.countAt + 2
+    for (const n of sc.names) { ids.set(i32(ns, o), n); o += 8 + i32(ns, o + 4) }
+  }
+  const out = varRecords(tag).map(r => ({ name: ids.get(r.nameId) ?? '?', address: r.address }))
+  return out
 }
 
 export const toBase64 = (b: Uint8Array) => {
